@@ -13,7 +13,8 @@ import { STUDIO_HTML } from './studio-page.js';
 const SECURITY = { 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer', 'X-Robots-Tag': 'noindex, nofollow', 'Cache-Control': 'no-store',
   'Content-Security-Policy': "default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'" };
 const json = (d, s = 200, h = {}) => new Response(JSON.stringify(d), { status: s, headers: { 'Content-Type': 'application/json', ...SECURITY, ...h } });
-const TYPES = ['sticker', 'sheet', 'hat', 'tshirt', 'sweatshirt'];
+const TYPES = ['sticker', 'sheet', 'hat', 'keytag', 'tshirt', 'sweatshirt'];
+export const PLACEHOLDER_IMAGE = '/img/coming-soon.svg';
 const COOKIE = 'um_studio';
 const DAY = 86400;
 
@@ -75,7 +76,7 @@ async function saveDraft(env, draft, prev) {
 }
 const needsReview = (p) => p.status !== 'hidden' && p.approvedRev !== p.rev;
 const gateHold = (p) => brandGate(p.gate).decision === 'HOLD';
-const publicFields = ({ id, type, title, collection, description, price, images, featured }) => ({ id, type, title, collection, description, price, images, status: 'live', ...(Number.isFinite(featured) ? { featured } : {}) });
+const publicFields = ({ id, type, title, collection, description, price, images, featured, soldOut }) => ({ id, type, title, collection, description, price, images, status: 'live', ...(Number.isFinite(featured) ? { featured } : {}), ...(soldOut === true ? { soldOut: true } : {}) });
 
 /** Builds the public snapshot: approved current revisions, else the last published revision. */
 export function buildPublished(draft, prevPublished) {
@@ -84,7 +85,7 @@ export function buildPublished(draft, prevPublished) {
   for (const p of draft.products) {
     if (p.status !== 'live' || gateHold(p)) continue;
     if (p.approvedRev === p.rev) products.push(publicFields(p));
-    else if (prev.has(p.id)) { const { featured, ...old } = prev.get(p.id); products.push(Number.isFinite(p.featured) ? { ...old, featured: p.featured } : old); } // featuring follows the studio without re-approval
+    else if (prev.has(p.id)) { const { featured, soldOut, ...old } = prev.get(p.id); products.push({ ...old, ...(Number.isFinite(p.featured) ? { featured: p.featured } : {}), ...(p.soldOut === true ? { soldOut: true } : {}) }); } // featuring and out-of-stock follow the studio without re-approval
   }
   return { version: new Date().toISOString(), prices: draft.prices, shipping: draft.shipping, content: draft.content, products };
 }
@@ -99,6 +100,7 @@ function applyFields(p, f, draft) {
   if (f.status !== undefined) { if (!['live', 'hidden'].includes(f.status)) throw new Error('Bad status.'); p.status = f.status; }
   if (f.images !== undefined) { if (!Array.isArray(f.images) || !f.images.length || f.images.some((i) => typeof i !== 'string' || !/^\/(img|m)\//.test(i))) throw new Error('A product needs at least one picture.'); p.images = f.images.slice(0, 12); }
   if (f.ownerNote !== undefined) p.ownerNote = cleanText(f.ownerNote, 1000) || '';
+  if (f.soldOut !== undefined) { if (typeof f.soldOut !== 'boolean') throw new Error('Bad stock setting.'); if (f.soldOut) p.soldOut = true; else delete p.soldOut; }
   if (f.gate !== undefined) p.gate = { message: cleanText(f.gate.message, 500) || '', scores: Object.fromEntries(CRITERIA.map((c) => [c, f.gate.scores?.[c]]).filter(([, v]) => Number.isInteger(v))), holds: Object.fromEntries(Object.keys(HOLDS).map((k) => [k, f.gate.holds?.[k] === true])) };
 }
 const slug = (s) => (s || 'item').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 50) || 'item';
@@ -133,6 +135,15 @@ function runOps(draft, ops) {
       if (op.on === false) delete p.featured;
       else p.featured = op.top ? (ranks.length ? Math.min(...ranks) - 1 : 1) : Number.isFinite(p.featured) ? p.featured : (ranks.length ? Math.max(...ranks) + 1 : 1);
     } else if (op.op === 'notdup') { byId(op.id).similar = []; }
+    else if (op.op === 'create') {
+      // A listing without photos yet (shows a "photo coming soon" picture until photos are added).
+      const f = op.fields || {};
+      const now = new Date().toISOString();
+      const p = { id: uniqueId(draft, f.title || 'new-item'), type: 'sticker', title: 'New item', collection: 'New Arrivals', description: '', price: 0, images: [PLACEHOLDER_IMAGE], status: 'live', rev: 1, approvedRev: 0, source: 'manual', ownerNote: '', createdAt: now, updatedAt: now };
+      applyFields(p, { collection: 'New Arrivals', ...f, images: undefined }, draft);
+      if (!Number.isInteger(p.price) || p.price < 1) throw new Error('Give the new product a price.');
+      draft.products.unshift(p);
+    }
     else if (op.op === 'hash') { byId(op.id).hash = String(op.hash || '').slice(0, 32); }
     else throw new Error('Unknown action.');
     results.push(op.op);
@@ -143,7 +154,7 @@ function runOps(draft, ops) {
 // ── Visual recognition (Cloudflare Workers AI, free daily allowance) ────
 const AI_MODEL = '@cf/meta/llama-3.2-11b-vision-instruct';
 const AI_PROMPT = `You are cataloguing merchandise for a small maker shop. Look at the photo.
-Reply with ONLY a JSON object: {"type": one of "sticker","sheet","hat","tshirt","sweatshirt","other", "wording": exact visible text on the artwork (copy spelling exactly; "" if none), "title": short product title based on the wording or main subject (max 8 words), "description": one plain factual sentence describing what is visible (colors, subject, layout), "confidence": "high"|"medium"|"low"}.
+Reply with ONLY a JSON object: {"type": one of "sticker","sheet","hat","keytag","tshirt","sweatshirt","other", "wording": exact visible text on the artwork (copy spelling exactly; "" if none), "title": short product title based on the wording or main subject (max 8 words), "description": one plain factual sentence describing what is visible (colors, subject, layout), "confidence": "high"|"medium"|"low"}.
 Do not guess brand names, materials, sizes or anything not visible.`;
 async function analyzeImage(env, bytes) {
   if (!env.AI) return { ok: false, error: 'Visual recognition is not connected in this environment.' };
@@ -282,7 +293,7 @@ export async function handleStudio(request, env, ctx, url) {
       if (meta.addTo) { // extra photo for a product created earlier in this batch
         const p = draft.products.find((x) => x.id === meta.addTo);
         if (!p) return json({ ok: false, error: 'Product not found.' }, 404);
-        p.images = [...p.images, image].slice(0, 12); p.rev++;
+        p.images = [...p.images.filter((i) => i !== PLACEHOLDER_IMAGE), image].slice(0, 12); p.rev++; // first real photo replaces "coming soon"
         return json({ ok: true, product: p, draft: await saveDraft(env, draft, prev) });
       }
       const type = TYPES.includes(meta.type) ? meta.type : 'sticker';

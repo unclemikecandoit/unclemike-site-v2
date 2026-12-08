@@ -122,3 +122,6 @@ dialog#bag::backdrop{background:rgba(22,19,15,.45)}
 [hidden]{display:none!important}
 .group-head{grid-column:1/-1;margin:18px 0 2px;font:900 22px/1.1 var(--display);letter-spacing:-.01em;border-bottom:2px solid var(--ink);padding-bottom:6px}
 .group-head:first-child{margin-top:0}
+
+/* Out of stock: clearly not buyable */
+.add:disabled,.pdp .btn:disabled{background:#e4ddd2;color:#6b6258;border-color:#e4ddd2;cursor:not-allowed;box-shadow:none}

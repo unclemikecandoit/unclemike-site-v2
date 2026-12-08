@@ -1,7 +1,7 @@
 // Catalog access, server-side cart pricing and Square integration.
 import bundled from '../catalog/products.json' with { type: 'json' };
 
-export const TYPE_LABEL = { sticker: 'Sticker', sheet: 'Sticker sheet', hat: 'Leather-patch hat', tshirt: 'T-shirt', sweatshirt: 'Sweatshirt' };
+export const TYPE_LABEL = { sticker: 'Sticker', sheet: 'Sticker sheet', hat: 'Leather-patch hat', keytag: 'Key tag', tshirt: 'T-shirt', sweatshirt: 'Sweatshirt' };
 
 export const BUNDLED = bundled;
 
@@ -33,7 +33,7 @@ async function recordSale(env, rec) {
 }
 
 /** Public view of a product: never exposes owner notes or source paths. */
-export const publicProduct = ({ id, type, title, collection, description, price, images, featured }) => ({ id, type, title, collection, description, price, images, ...(Number.isFinite(featured) ? { featured } : {}) });
+export const publicProduct = ({ id, type, title, collection, description, price, images, featured, soldOut }) => ({ id, type, title, collection, description, price, images, ...(Number.isFinite(featured) ? { featured } : {}), ...(soldOut === true ? { soldOut: true } : {}) });
 
 export class CartError extends Error {}
 
@@ -52,6 +52,7 @@ export function priceCart(catalog, body) {
     if (!Number.isInteger(it.qty) || it.qty < 1 || it.qty > 100) throw new CartError('Quantities must be whole numbers from 1 to 100.');
     const p = byId.get(it.id);
     if (!p) throw new CartError('One item in your bag is no longer available. Please remove it and try again.');
+    if (p.soldOut === true) throw new CartError(`${p.title} is out of stock right now. Please remove it and try again.`);
     merged.set(p.id, (merged.get(p.id) || 0) + it.qty);
   }
   const lines = [];

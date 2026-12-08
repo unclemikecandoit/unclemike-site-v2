@@ -15,7 +15,7 @@ let code = 1;
 try {
   for (let i = 0; i < 60; i++) { try { if ((await fetch(`http://127.0.0.1:${PORT}/api/catalog`)).ok) break; } catch {} await new Promise((r) => setTimeout(r, 1000)); }
   const env = { ...process.env, SITE: `http://127.0.0.1:${PORT}` };
-  code = spawnSync(process.execPath, ['--test', '--test-concurrency=1', '--test-reporter=spec', 'test/shop.unit.test.mjs', 'test/site.e2e.test.mjs', 'test/studio.e2e.test.mjs'], { cwd: root, env, stdio: 'inherit' }).status;
+  code = spawnSync(process.execPath, ['--test', '--test-concurrency=1', '--test-reporter=spec', 'test/shop.unit.test.mjs', 'test/keytags.worker.test.mjs', 'test/site.e2e.test.mjs', 'test/studio.e2e.test.mjs'], { cwd: root, env, stdio: 'inherit' }).status;
 } finally {
   if (process.platform === 'win32') spawnSync('taskkill', ['/pid', String(wr.pid), '/T', '/F'], { stdio: 'ignore' }); else wr.kill();
   square.kill();

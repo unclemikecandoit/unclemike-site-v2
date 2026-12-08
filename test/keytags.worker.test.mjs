@@ -1,0 +1,114 @@
+// In-process tests for the shop reset: key tags, out-of-stock and photo-less listings.
+// Runs the real site Worker with an in-memory store (no wrangler or network needed):
+//   node --test test/keytags.worker.test.mjs
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import worker from '../site/worker.js';
+import { priceCart, CartError } from '../site/shop.js';
+
+function memoryKV() {
+  const m = new Map();
+  return {
+    async get(k, type) { if (!m.has(k)) return null; const v = m.get(k); return type === 'json' ? JSON.parse(v) : v; },
+    async put(k, v) { m.set(k, typeof v === 'string' ? v : String(v)); },
+    async delete(k) { m.delete(k); },
+    async list({ prefix = '' } = {}) { return { keys: [...m.keys()].filter((k) => k.startsWith(prefix)).map((name) => ({ name })), list_complete: true }; },
+  };
+}
+const env = { DATA: memoryKV(), OWNER_PASSWORD: 'test-pass', SESSION_SECRET: 's', SQUARE_ENV: 'sandbox', ASSETS: { fetch: async () => new Response('', { status: 404 }) } };
+const ctx = { waitUntil() {}, passThroughOnException() {} };
+const ORIGIN = 'http://local.test';
+let jar = '';
+async function call(path, { body, method } = {}) {
+  const headers = { Cookie: jar, Origin: ORIGIN };
+  if (body !== undefined) headers['Content-Type'] = 'application/json';
+  const r = await worker.fetch(new Request(ORIGIN + path, { method: method || (body !== undefined ? 'POST' : 'GET'), headers, body: body !== undefined ? JSON.stringify(body) : undefined }), env, ctx);
+  const sc = r.headers.get('Set-Cookie'); if (sc) jar = sc.split(';')[0];
+  const text = await r.text(); let json; try { json = JSON.parse(text); } catch {}
+  return { status: r.status, text, json };
+}
+const state = async () => (await call('/api/studio/state')).json;
+const ops = async (list) => { const s = await state(); return call('/api/studio/products', { body: { ops: list, baseVersion: s.draft.version } }); };
+
+test('reset the shop: only the Bowtie hat and an out-of-stock key tag', async () => {
+  assert.equal((await call('/api/studio/login', { body: { password: 'test-pass' } })).status, 200);
+  const s = await state();
+  const keep = 'bowtie-leather-patch-hat-gray';
+  assert.ok(s.draft.products.some((p) => p.id === keep));
+
+  // Hide everything except the Bowtie hat (stickers, sheet, Rabbit hat).
+  let r = await ops(s.draft.products.filter((p) => p.id !== keep).map((p) => ({ op: 'update', id: p.id, fields: { status: 'hidden' } })));
+  assert.equal(r.status, 200, r.text);
+
+  // New key tag without photos, out of stock.
+  r = await ops([{ op: 'create', fields: { title: 'Key Tag', type: 'keytag', price: 1000, collection: 'Key Tags', soldOut: true } }]);
+  assert.equal(r.status, 200, r.text);
+  const tag = r.json.draft.products.find((p) => p.type === 'keytag');
+  assert.ok(tag, 'key tag created');
+  assert.deepEqual(tag.images, ['/img/coming-soon.svg']);
+  assert.equal(tag.soldOut, true);
+
+  // A product needs a price.
+  assert.equal((await ops([{ op: 'create', fields: { title: 'No price', type: 'keytag' } }])).status, 400);
+
+  const d = (await state()).draft;
+  const hat = d.products.find((p) => p.id === keep);
+  r = await ops([{ op: 'approve', id: tag.id, rev: tag.rev }, ...(hat.approvedRev === hat.rev ? [] : [{ op: 'approve', id: hat.id, rev: hat.rev }])]);
+  assert.equal(r.status, 200, r.text);
+  r = await call('/api/studio/publish', { body: {} });
+  assert.equal(r.status, 200, r.text);
+  assert.equal(r.json.count, 2);
+
+  const pub = (await call('/api/catalog')).json;
+  assert.deepEqual(pub.products.map((p) => p.id).sort(), [keep, tag.id].sort());
+  assert.equal(pub.products.find((p) => p.id === tag.id).soldOut, true);
+
+  // Home page: no stickers or shirts, key tag shown as out of stock, new shipping wording.
+  jar = '';
+  const home = (await call('/')).text;
+  assert.doesNotMatch(home, /data-t="sticker"/);
+  assert.doesNotMatch(home, /id="shirts"/);
+  assert.doesNotMatch(home, /T-shirts/);
+  assert.match(home, /Bowtie Leather-Patch Hat/);
+  assert.match(home, /Key Tag/);
+  assert.match(home, /disabled>Out of stock</);
+  assert.match(home, /\$10<\/b>key tags/);
+  assert.match(home, /\$30<\/b>leather-patch hats/);
+  assert.match(home, /lower 48 states/);
+  assert.match(home, /ships within 48 hours/);
+  assert.match(home, /Contact Mike before you order/);
+  assert.match(home, /service charges come out of the refund/);
+  assert.doesNotMatch(home, /refund policy|returns/i);
+  const data = JSON.parse(home.match(/<script id="catalog-data" type="application\/json">(.*?)<\/script>/s)[1]);
+  assert.ok(!data.items[tag.id], 'out-of-stock items are not buyable in the bag');
+
+  // Product page: out of stock, no Add to bag.
+  const pdp = (await call(`/p/${tag.id}/`)).text;
+  assert.match(pdp, /disabled>Out of stock</);
+  assert.doesNotMatch(pdp, new RegExp(`data-add="${tag.id}"`));
+  assert.match(pdp, /OutOfStock/);
+
+  // Checkout refuses it (server side).
+  const co = await call('/api/checkout', { body: { items: [{ id: tag.id, qty: 1 }] } });
+  assert.equal(co.status, 400);
+  assert.match(co.json.error, /out of stock/);
+
+  // Back in stock needs no re-approval; it is buyable after Publish.
+  jar = (await call('/api/studio/login', { body: { password: 'test-pass' } }), jar);
+  r = await ops([{ op: 'update', id: tag.id, fields: { soldOut: false } }]);
+  assert.equal(r.status, 200, r.text);
+  const t2 = r.json.draft.products.find((p) => p.id === tag.id);
+  assert.equal(t2.approvedRev, t2.rev, 'stock changes keep approval');
+  await call('/api/studio/publish', { body: {} });
+  jar = '';
+  const home2 = (await call('/')).text;
+  assert.match(home2, new RegExp(`data-add="${tag.id}"`));
+});
+
+test('cart pricing rejects out-of-stock items atomically', () => {
+  const cat = { shipping: { envelope: 1000, package: 1000, freeOver: 0 }, products: [{ id: 'k', type: 'keytag', title: 'Key Tag', price: 1000, status: 'live', soldOut: true }, { id: 'h', type: 'hat', title: 'Hat', price: 3000, status: 'live' }] };
+  assert.throws(() => priceCart(cat, { items: [{ id: 'h', qty: 1 }, { id: 'k', qty: 1 }] }), CartError);
+  const ok = priceCart(cat, { items: [{ id: 'h', qty: 2 }] });
+  assert.equal(ok.subtotal, 6000);
+  assert.equal(ok.shipping, 1000);
+});

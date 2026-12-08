@@ -6,7 +6,7 @@
   const money = (c) => '$' + (c / 100).toFixed(2);
   const toCents = (v) => { const n = Number(String(v).replace(/[$,\s]/g, '')); return Number.isFinite(n) ? Math.round(n * 100) : NaN; };
   const sm = (src) => src.replace(/\.jpg$/, '-sm.jpg');
-  const TYPE_NAMES = { sticker: 'Sticker', sheet: 'Sticker sheet', hat: 'Hat', tshirt: 'T-shirt', sweatshirt: 'Sweatshirt' };
+  const TYPE_NAMES = { sticker: 'Sticker', sheet: 'Sticker sheet', hat: 'Hat', keytag: 'Key tag', tshirt: 'T-shirt', sweatshirt: 'Sweatshirt' };
 
   let S = null; // studio state from server
   let tab = 'products', filter = 'review', query = '', open = null;
@@ -91,6 +91,7 @@
     const out = [];
     if (Number.isFinite(p.featured)) out.push('<span class="b info">★ Featured</span>');
     if (isHold(p)) out.push('<span class="b bad">Brand Gate HOLD</span>');
+    if (p.soldOut) out.push('<span class="b bad">Out of stock</span>');
     if (p.status === 'hidden') out.push('<span class="b">Hidden</span>');
     else if (needsReview(p)) out.push(`<span class="b review">${p.approvedRev ? 'Edited — re-approve' : 'Needs review'}</span>`);
     else out.push('<span class="b ok">Approved</span>');
@@ -109,7 +110,7 @@
     for (const id of [...selected]) if (!ps.some((p) => p.id === id)) selected.delete(id);
     $('#view').innerHTML = `
       <div class="chips" role="group" aria-label="Show">${FILTERS.map(([k, l, fn]) => `<button data-filter="${k}" aria-pressed="${k === filter}">${l} <b>${ps.filter(fn).length}</b></button>`).join('')}</div>
-      <input id="search" type="search" placeholder="Search products…" value="${esc(query)}">
+      <div class="row" style="gap:8px;margin:8px 0"><input id="search" type="search" placeholder="Search products…" value="${esc(query)}" style="flex:1"><button class="btn" type="button" id="new-nophoto">+ New product (no photos yet)</button></div>
       ${selected.size ? bulkBar() : ''}
       <div class="row" style="justify-content:space-between;margin:8px 0"><label class="row" style="flex-direction:row;gap:6px;color:var(--ink)"><input type="checkbox" id="selall" style="width:auto" ${shown.length && shown.every((p) => selected.has(p.id)) ? 'checked' : ''}> Select all ${shown.length}</label>
       ${filter === 'review' && shown.length ? `<span class="meta" style="font-size:12px;color:var(--mute)">Tap an item to check it, then Approve.</span>` : ''}${filter === 'featured' ? `<span class="meta" style="font-size:12px;color:var(--mute)">Shown first within their section of the shop (Hats, Hard Hat Stickers, Autism Performance…), in this order. Then best sellers.</span>` : ''}</div>
@@ -127,6 +128,8 @@
       <button class="btn" data-bulk="unfeature">☆ Unfeature</button>
       <button class="btn" data-bulk="hide">Hide</button>
       <button class="btn" data-bulk="show">Show</button>
+      <button class="btn" data-bulk="soldout">Out of stock</button>
+      <button class="btn" data-bulk="instock">In stock</button>
       ${selected.size > 1 ? '<button class="btn" data-bulk="merge">Merge photos into one</button>' : ''}
       <button class="btn" data-bulk="delete">Delete</button>
       <button class="btn" data-bulk="clear">✕</button></div>`;
@@ -160,6 +163,8 @@
       <label>Collection<input name="collection" value="${esc(p.collection)}" list="collections" maxlength="60"></label>
       <datalist id="collections">${S.draft.collections.map((c) => `<option value="${esc(c)}">`).join('')}</datalist>
       <label>Description (customers see this)<textarea name="description" rows="3" maxlength="1000">${esc(p.description)}</textarea></label>
+      <label class="row" style="flex-direction:row;gap:8px;color:var(--ink)"><input type="checkbox" data-soldout ${p.soldOut ? 'checked' : ''} style="width:auto"> Out of stock <span class="meta" style="font-size:12px;color:var(--mute)">(customers see it but can’t buy it; changes right after you Publish, no re-approval needed)</span></label>
+      <label class="btn" style="display:inline-block;width:auto;cursor:pointer">📷 Add photos<input type="file" accept="image/*" multiple hidden data-addphotos="${esc(p.id)}"></label>
       <details><summary>Brand Gate ${p.gate ? '' : '(optional)'}</summary>${gateHtml(p.gate, 'pg')}</details>
       <div class="actions">
         <button class="btn" type="submit">Save changes</button>
@@ -237,6 +242,38 @@
     else if (t.dataset.mergeinto) { if (await ops([{ op: 'merge', ids: [t.dataset.mergeinto, t.dataset.from] }], 'Photos added to the existing product.')) open = t.dataset.mergeinto; renderProducts(); }
     else if (t.dataset.notdup) ops([{ op: 'notdup', id }], 'Marked as a different design.');
   });
+  // New listing before photos exist (e.g. key tags): shows a "photo coming soon" picture.
+  document.addEventListener('click', async (e) => {
+    if (tab !== 'products' || e.target.id !== 'new-nophoto') return;
+    const title = await ask('Name of the new product:', { input: true, value: 'Key Tag' }); if (!title) return;
+    const tv = await ask('What type is it? sticker, sheet, hat, keytag, tshirt or sweatshirt', { input: true, value: 'keytag' }); if (!tv) return;
+    const type = tv.trim().toLowerCase().replace(/[^a-z]/g, ''); if (!TYPE_NAMES[type]) return toast('Unknown type.');
+    const pv = await ask('Price (e.g. 10):', { input: true, value: S.draft.prices[type] ? (S.draft.prices[type] / 100).toFixed(2) : '' }); if (pv == null) return;
+    const price = toCents(pv); if (!Number.isInteger(price) || price < 1) return toast('That isn’t a valid price.');
+    const soldOut = !!(await ask('Show it as “Out of stock” for now?\n(OK = out of stock · Cancel = ready to sell)', { ok: 'Out of stock' }));
+    const collection = type === 'keytag' ? 'Key Tags' : 'New Arrivals';
+    if (await ops([{ op: 'create', fields: { title, type, price, collection, soldOut } }], 'Created. Check it, approve it, then Publish.')) { filter = 'review'; renderProducts(); }
+  });
+  document.addEventListener('change', async (e) => {
+    if (tab !== 'products') return;
+    const t = e.target;
+    const id = t.closest('[data-id]')?.dataset.id;
+    if (t.matches('[data-soldout]') && id) return ops([{ op: 'update', id, fields: { soldOut: t.checked } }], t.checked ? 'Marked out of stock. Publish to update the shop.' : 'Back in stock. Publish to update the shop.');
+    if (t.matches('[data-addphotos]')) {
+      const files = [...t.files].filter((f) => f.type.startsWith('image/')); if (!files.length) return;
+      toast('Uploading photos…', 60000);
+      try {
+        for (const file of files) {
+          const q = await prepare(file);
+          const fd = new FormData(); fd.set('full', q.full, 'full.jpg'); fd.set('sm', q.sm, 'sm.jpg');
+          fd.set('meta', JSON.stringify({ addTo: t.dataset.addphotos, hash: q.hash }));
+          const d = await api('upload', { form: fd }); S.draft = d.draft;
+        }
+        toast('Photos added. Approve it again, then Publish.'); await refreshState();
+      } catch (x) { toast(x.message || 'Upload failed.', 5000); }
+      renderProducts();
+    }
+  });
   function nextReview(after) { const list = S.draft.products.filter(needsReview); return list.find((p) => p.id !== after)?.id || null; }
 
   document.addEventListener('submit', async (e) => {
@@ -270,12 +307,13 @@
       const v = await ask(`Collection name for the selected items:\n(${S.draft.collections.join(', ')})`, { input: true }); if (!v) return;
       list = ids.map((id) => ({ op: 'update', id, fields: { collection: v } }));
     } else if (kind === 'type') {
-      const v = await ask('Type for the selected items: sticker, sheet, hat, tshirt or sweatshirt', { input: true }); if (!v) return;
+      const v = await ask('Type for the selected items: sticker, sheet, hat, keytag, tshirt or sweatshirt', { input: true }); if (!v) return;
       const t = v.trim().toLowerCase().replace(/[^a-z]/g, ''); if (!TYPE_NAMES[t]) return toast('Unknown type.');
       const setPrice = await ask(`Also set their price to the ${TYPE_NAMES[t]} price (${money(S.draft.prices[t])})?`);
       list = ids.map((id) => ({ op: 'update', id, fields: setPrice ? { type: t, price: S.draft.prices[t] } : { type: t } }));
     } else if (kind === 'feature' || kind === 'unfeature') list = ids.map((id) => ({ op: 'feature', id, on: kind === 'feature' }));
     else if (kind === 'hide' || kind === 'show') list = ids.map((id) => ({ op: 'update', id, fields: { status: kind === 'hide' ? 'hidden' : 'live' } }));
+    else if (kind === 'soldout' || kind === 'instock') list = ids.map((id) => ({ op: 'update', id, fields: { soldOut: kind === 'soldout' } }));
     else if (kind === 'merge') {
       if (!await ask(`Combine the photos of these ${ids.length} items into ONE product (“${ps[0].title}”)? The other entries are removed.`)) return;
       list = [{ op: 'merge', ids }];
