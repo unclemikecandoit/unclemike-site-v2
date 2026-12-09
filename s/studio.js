@@ -92,6 +92,7 @@
     if (Number.isFinite(p.featured)) out.push('<span class="b info">★ Featured</span>');
     if (isHold(p)) out.push('<span class="b bad">Brand Gate HOLD</span>');
     if (p.soldOut) out.push('<span class="b bad">Out of stock</span>');
+    else if (Number.isInteger(p.stock)) out.push(`<span class="b info">${p.stock} on hand</span>`);
     if (p.status === 'hidden') out.push('<span class="b">Hidden</span>');
     else if (needsReview(p)) out.push(`<span class="b review">${p.approvedRev ? 'Edited — re-approve' : 'Needs review'}</span>`);
     else out.push('<span class="b ok">Approved</span>');
@@ -164,6 +165,7 @@
       <datalist id="collections">${S.draft.collections.map((c) => `<option value="${esc(c)}">`).join('')}</datalist>
       <label>Description (customers see this)<textarea name="description" rows="3" maxlength="1000">${esc(p.description)}</textarea></label>
       <label class="row" style="flex-direction:row;gap:8px;color:var(--ink)"><input type="checkbox" data-soldout ${p.soldOut ? 'checked' : ''} style="width:auto"> Out of stock <span class="meta" style="font-size:12px;color:var(--mute)">(customers see it but can’t buy it; changes right after you Publish, no re-approval needed)</span></label>
+      <label>How many on hand? <span class="meta" style="font-size:12px;color:var(--mute)">(blank = don’t count. Each real sale counts down; at 0 it shows Out of stock. Changes after you Publish, no re-approval needed)</span><input type="number" min="0" step="1" inputmode="numeric" data-stock value="${Number.isInteger(p.stock) ? p.stock : ''}" placeholder="not counted"></label>
       <label class="btn" style="display:inline-block;width:auto;cursor:pointer">📷 Add photos<input type="file" accept="image/*" multiple hidden data-addphotos="${esc(p.id)}"></label>
       <details><summary>Brand Gate ${p.gate ? '' : '(optional)'}</summary>${gateHtml(p.gate, 'pg')}</details>
       <div class="actions">
@@ -258,6 +260,7 @@
     if (tab !== 'products') return;
     const t = e.target;
     const id = t.closest('[data-id]')?.dataset.id;
+    if (t.matches('[data-stock]') && id) { const v = t.value.trim(); const n = v === '' ? null : Number(v); if (n !== null && (!Number.isInteger(n) || n < 0)) return toast('Enter a whole number, or leave it blank.'); return ops([{ op: 'update', id, fields: { stock: n } }], n === null ? 'Not counting stock for this item.' : n === 0 ? 'Set to 0 — shows Out of stock after you Publish.' : `${n} on hand. Publish to update the shop.`); }
     if (t.matches('[data-soldout]') && id) return ops([{ op: 'update', id, fields: { soldOut: t.checked } }], t.checked ? 'Marked out of stock. Publish to update the shop.' : 'Back in stock. Publish to update the shop.');
     if (t.matches('[data-addphotos]')) {
       const files = [...t.files].filter((f) => f.type.startsWith('image/')); if (!files.length) return;

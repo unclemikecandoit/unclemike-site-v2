@@ -1,5 +1,5 @@
 // Uncle Mike Can Do It — storefront, checkout, inquiries (and the private studio).
-import { getCatalog, getSales, isLive, priceCart, CartError, createCheckout, verifyOrder, verifySquareSignature, handleSquareEvent } from './shop.js';
+import { getCatalog, getSales, isLive, findProduct, productPath, priceCart, CartError, createCheckout, verifyOrder, verifySquareSignature, handleSquareEvent } from './shop.js';
 import { homePage, productPage, collectionPage, COLLECTION_PAGES, thanksPage, notFoundPage, catalogJson } from './render.js';
 import { handleStudio } from './studio.js';
 
@@ -78,8 +78,11 @@ async function route(request, env, ctx) {
         const id = path.slice(3).replace(/\/$/, '');
         if (!path.endsWith('/')) return Response.redirect(url.origin + path + '/', 301);
         const catalog = await getCatalog(env);
-        const p = catalog.products.find((x) => x.id === id && isLive(x));
-        return p ? html(productPage(catalog, p, url.origin, await getSales(env))) : html(notFoundPage(), 404);
+        const p = findProduct(catalog, decodeURIComponent(id));
+        if (!p) return html(notFoundPage(), 404);
+        const best = productPath(catalog, p);
+        if (best !== path) return Response.redirect(url.origin + best, 301); // old id links go to the clean address
+        return html(productPage(catalog, p, url.origin, await getSales(env)));
       }
       if (COLLECTION_PAGES[path.replace(/\/$/, '')] && request.method === 'GET') {
         const key = path.replace(/\/$/, '');

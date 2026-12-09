@@ -76,7 +76,7 @@ async function saveDraft(env, draft, prev) {
 }
 const needsReview = (p) => p.status !== 'hidden' && p.approvedRev !== p.rev;
 const gateHold = (p) => brandGate(p.gate).decision === 'HOLD';
-const publicFields = ({ id, type, title, collection, description, price, images, featured, soldOut }) => ({ id, type, title, collection, description, price, images, status: 'live', ...(Number.isFinite(featured) ? { featured } : {}), ...(soldOut === true ? { soldOut: true } : {}) });
+const publicFields = ({ id, type, title, collection, description, price, images, featured, soldOut, stock }) => ({ id, type, title, collection, description, price, images, status: 'live', ...(Number.isFinite(featured) ? { featured } : {}), ...(soldOut === true ? { soldOut: true } : {}), ...(Number.isInteger(stock) ? { stock } : {}) });
 
 /** Builds the public snapshot: approved current revisions, else the last published revision. */
 export function buildPublished(draft, prevPublished) {
@@ -85,7 +85,7 @@ export function buildPublished(draft, prevPublished) {
   for (const p of draft.products) {
     if (p.status !== 'live' || gateHold(p)) continue;
     if (p.approvedRev === p.rev) products.push(publicFields(p));
-    else if (prev.has(p.id)) { const { featured, soldOut, ...old } = prev.get(p.id); products.push({ ...old, ...(Number.isFinite(p.featured) ? { featured: p.featured } : {}), ...(p.soldOut === true ? { soldOut: true } : {}) }); } // featuring and out-of-stock follow the studio without re-approval
+    else if (prev.has(p.id)) { const { featured, soldOut, stock, ...old } = prev.get(p.id); products.push({ ...old, ...(Number.isFinite(p.featured) ? { featured: p.featured } : {}), ...(p.soldOut === true ? { soldOut: true } : {}), ...(Number.isInteger(p.stock) ? { stock: p.stock } : {}) }); } // featuring and stock follow the studio without re-approval
   }
   return { version: new Date().toISOString(), prices: draft.prices, shipping: draft.shipping, content: draft.content, products };
 }
@@ -101,6 +101,12 @@ function applyFields(p, f, draft) {
   if (f.images !== undefined) { if (!Array.isArray(f.images) || !f.images.length || f.images.some((i) => typeof i !== 'string' || !/^\/(img|m)\//.test(i))) throw new Error('A product needs at least one picture.'); p.images = f.images.slice(0, 12); }
   if (f.ownerNote !== undefined) p.ownerNote = cleanText(f.ownerNote, 1000) || '';
   if (f.soldOut !== undefined) { if (typeof f.soldOut !== 'boolean') throw new Error('Bad stock setting.'); if (f.soldOut) p.soldOut = true; else delete p.soldOut; }
+  if (f.stock !== undefined) {
+    // null = don't count; a number counts down with each real sale, and 0 shows Out of stock.
+    if (f.stock === null) delete p.stock;
+    else if (!Number.isInteger(f.stock) || f.stock < 0 || f.stock > 100000) throw new Error('How many on hand must be a whole number (or blank).');
+    else { p.stock = f.stock; if (f.stock === 0) p.soldOut = true; else delete p.soldOut; }
+  }
   if (f.gate !== undefined) p.gate = { message: cleanText(f.gate.message, 500) || '', scores: Object.fromEntries(CRITERIA.map((c) => [c, f.gate.scores?.[c]]).filter(([, v]) => Number.isInteger(v))), holds: Object.fromEntries(Object.keys(HOLDS).map((k) => [k, f.gate.holds?.[k] === true])) };
 }
 const slug = (s) => (s || 'item').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 50) || 'item';

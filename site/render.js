@@ -1,6 +1,6 @@
 // Server-rendered public pages. Everything is readable without JavaScript;
 // shop.js adds the bag. All catalog text is HTML-escaped.
-import { TYPE_LABEL, isLive, publicProduct } from './shop.js';
+import { TYPE_LABEL, isLive, publicProduct, productPath } from './shop.js';
 import { DEFAULT_CONTENT } from './content.js';
 const words = (catalog) => ({ ...DEFAULT_CONTENT, ...(catalog && catalog.content) });
 
@@ -33,12 +33,12 @@ export function bestFirst(products, sales = {}) {
   });
 }
 /** Cards with a section heading before each collection. */
-function groupedCards(sorted) {
+function groupedCards(sorted, catalog) {
   let last = null;
   return sorted.map((p, i) => {
     const head = p.collection !== last ? `<h3 class="group-head" data-c="${esc(p.collection)}">${esc(p.collection)}</h3>` : '';
     last = p.collection;
-    return head + card(p, i < 4);
+    return head + card(p, i < 4, catalog);
   }).join('');
 }
 function filterChips(live) {
@@ -69,11 +69,13 @@ ${canonical ? `<link rel="canonical" href="${esc(canonical)}">` : ''}<meta name=
 </body></html>`;
 }
 
-function card(p, eager) {
+const fewLeft = (p) => !soldOut(p) && Number.isInteger(p.stock) && p.stock > 0 && p.stock <= 3 ? `Only ${p.stock} left` : '';
+function card(p, eager, catalog) {
   const img = p.images[0];
+  const href = catalog ? productPath(catalog, p) : `/p/${p.id}/`;
   return `<article class="card" data-c="${esc(p.collection)}" data-t="${esc(p.type)}" data-q="${esc((p.title + ' ' + p.description).toLowerCase())}">
-<a class="pic" href="/p/${esc(p.id)}/"><img src="${esc(small(img))}" alt="${esc(p.title)}" width="420" height="420" ${eager ? 'fetchpriority="high"' : 'loading="lazy"'} decoding="async"></a>
-<div class="meta"><h3><a href="/p/${esc(p.id)}/">${esc(p.title)}</a></h3><span class="price">${money(p.price)}</span></div>
+<a class="pic" href="${esc(href)}"><img src="${esc(small(img))}" alt="${esc(p.title)}" width="420" height="420" ${eager ? 'fetchpriority="high"' : 'loading="lazy"'} decoding="async"></a>
+<div class="meta"><h3><a href="${esc(href)}">${esc(p.title)}</a></h3><span class="price">${money(p.price)}</span></div>${fewLeft(p) ? `<p class="fine">${fewLeft(p)}</p>` : ''}
 ${soldOut(p) ? '<button class="add" type="button" disabled>Out of stock</button>' : `<button class="add" type="button" data-add="${esc(p.id)}" aria-label="Add ${esc(p.title)} to bag">Add to bag</button>`}</article>`;
 }
 
@@ -113,12 +115,12 @@ export function homePage(catalog, origin, sales = {}) {
 <section class="hero"><div><p class="kicker">${esc(w.kicker)}</p><h1>${esc(w.headline)}<br><em>${esc(w.headline2)}</em></h1>
 <p class="lede">${esc(w.lede)}</p></div>
 <ul class="pricebar" aria-label="Prices">${priceBar(live)}</ul></section>
-${hats.length ? `<section class="hats" aria-label="Leather-patch hats">${hats.map((h) => `<a class="hat" href="/p/${esc(h.id)}/"><img src="${esc(small(h.images[0]))}" alt="${esc(h.title)}" width="420" height="560" loading="eager"><span><b>${esc(h.title)}</b>Engraved leather patch · ${money(h.price)}</span></a>`).join('')}
+${hats.length ? `<section class="hats" aria-label="Leather-patch hats">${hats.map((h) => `<a class="hat" href="${esc(productPath(catalog, h))}"><img src="${esc(small(h.images[0]))}" alt="${esc(h.title)}" width="420" height="560" loading="eager"><span><b>${esc(h.title)}</b>Engraved leather patch · ${money(h.price)}</span></a>`).join('')}
 <div class="hat-copy"><h2>${esc(w.hatsTitle)}</h2><p>${esc(w.hatsText)} Want your own design on a patch? <a href="#custom" data-kind="Hat">Ask Mike</a>.</p></div></section>` : ''}
 <section id="shop" class="shop"><div class="shop-head"><h2>Pick your favorites</h2>
 <label class="search"><span class="sr">Search designs</span><input id="q" type="search" placeholder="Search ${live.length} ${live.length === 1 ? 'product' : 'products'}…" autocomplete="off"></label></div>
 <div class="chips" role="group" aria-label="Filter">${filterChips(live).map(([k, l], i) => `<button type="button" data-filter="${esc(k)}" aria-pressed="${i === 0}">${esc(l)}</button>`).join('')}</div>
-<div class="grid" id="grid">${groupedCards(sorted)}</div><p class="none" id="none" hidden>Nothing matches that. Try another word — or <a href="#custom">ask for a custom one</a>.</p>
+<div class="grid" id="grid">${groupedCards(sorted, catalog)}</div><p class="none" id="none" hidden>Nothing matches that. Try another word — or <a href="#custom">ask for a custom one</a>.</p>
 <p class="fine">${shipLine(catalog.shipping)}</p></section>
 ${hasShirts ? `<section id="shirts" class="band"><div><h2>Any design on a shirt.</h2><p>Pick a sticker you love and Mike will put it on a T-shirt (<b>${money(prices.tshirt)}</b>) or sweatshirt (<b>${money(prices.sweatshirt)}</b>). Tell us the design, size and color — Mike confirms and sends a secure payment link.</p></div>
 <a class="btn" href="#custom" data-kind="T-shirt">Request a shirt</a></section>` : ''}
@@ -146,12 +148,12 @@ export function productPage(catalog, p, origin, sales = {}) {
   const buy = soldOut(p) ? `<button class="btn big" type="button" disabled>Out of stock</button><p class="also">Want to know when it’s back? <a href="/#custom" data-kind="Question" data-design="${esc(p.title)}">Ask Mike</a>.</p>` : `<button class="btn big" type="button" data-add="${esc(p.id)}" data-open-after>Add to bag</button>`;
   const body = `<nav class="crumbs"><a href="/#shop">← All products</a></nav>
 <section class="pdp"><div class="gallery">${p.images.map((i, n) => `<img src="${esc(i)}" alt="${esc(p.title)}${n ? ' — view ' + (n + 1) : ''}" width="900" height="900" ${n ? 'loading="lazy"' : 'fetchpriority="high"'}>`).join('')}</div>
-<div class="buy"><p class="kicker">${esc(p.type === 'sticker' ? p.collection + ' · Sticker' : p.collection)}</p><h1>${esc(p.title)}</h1><p class="big-price">${money(p.price)}</p>
+<div class="buy"><p class="kicker">${esc(p.type === 'sticker' ? p.collection + ' · Sticker' : p.collection)}</p><h1>${esc(p.title)}</h1><p class="big-price">${money(p.price)}</p>${fewLeft(p) ? `<p class="also"><b>${fewLeft(p)}</b></p>` : ''}
 <p>${esc(p.description)}</p>
 ${buy}${shirt}<p class="fine">${shipLine(catalog.shipping)}</p></div></section>
-${more.length ? `<section class="shop"><h2>More from ${esc(p.collection)}</h2><div class="grid">${more.map((x) => card(x, false)).join('')}</div></section>` : ''}
+${more.length ? `<section class="shop"><h2>More from ${esc(p.collection)}</h2><div class="grid">${more.map((x) => card(x, false, catalog)).join('')}</div></section>` : ''}
 ${catalogData(catalog)}`;
-  return layout({ title: `${p.title} — ${money(p.price)} | Uncle Mike Can Do It`, description: `${p.title}. ${p.description}`.slice(0, 160), canonical: `${origin}/p/${p.id}/`, body, content: words(catalog), extraHead: `<script type="application/ld+json">${JSON.stringify(ld).replace(/</g, '\\u003c')}</script>` });
+  return layout({ title: `${p.title} — ${money(p.price)} | Uncle Mike Can Do It`, description: `${p.title}. ${p.description}`.slice(0, 160), canonical: origin + productPath(catalog, p), body, content: words(catalog), extraHead: `<script type="application/ld+json">${JSON.stringify(ld).replace(/</g, '\\u003c')}</script>` });
 }
 
 // Short shareable pages for one section of the shop (e.g. for Instagram): /key-tags, /hats.
@@ -165,7 +167,7 @@ export function collectionPage(catalog, key, origin, sales = {}) {
   const others = Object.entries(COLLECTION_PAGES).filter(([k, o]) => k !== key && catalog.products.some((p) => isLive(p) && o.match(p)));
   const body = `<nav class="crumbs"><a href="/">← Everything</a>${others.map(([k, o]) => ` · <a href="${esc(k)}">${esc(o.title)}</a>`).join('')}</nav>
 <section class="shop"><div class="shop-head"><h1>${esc(c.title)}</h1></div><p class="lede">${esc(c.blurb)}</p>
-${items.length ? `<div class="grid">${items.map((p, i) => card(p, i < 4)).join('')}</div>` : '<p class="none">Nothing here right now — <a href="/#custom">ask Mike</a> about a custom one.</p>'}
+${items.length ? `<div class="grid">${items.map((p, i) => card(p, i < 4, catalog)).join('')}</div>` : '<p class="none">Nothing here right now — <a href="/#custom">ask Mike</a> about a custom one.</p>'}
 <p class="fine">${shipLine(catalog.shipping)}</p></section>${catalogData(catalog)}`;
   const first = items[0]?.images?.[0];
   return layout({ title: `${c.title} | Uncle Mike Can Do It`, description: `${c.blurb} Handmade by Uncle Mike.`, canonical: origin + key, body, content: words(catalog), extraHead: first ? `<meta property="og:image" content="${esc(origin + first)}">` : '' });

@@ -112,3 +112,48 @@ test('cart pricing rejects out-of-stock items atomically', () => {
   assert.equal(ok.subtotal, 6000);
   assert.equal(ok.shipping, 1000);
 });
+
+test('clean product addresses and stock counts', async () => {
+  jar = '';
+  await call('/api/studio/login', { body: { password: 'test-pass' } });
+  let s = await state();
+  const tag = s.draft.products.find((p) => p.type === 'keytag');
+  // Clean address: old id redirects to the title-based one, which serves the page.
+  jar = '';
+  // Rename so the id no longer matches the title, like photo uploads ("new-u…").
+  await call('/api/studio/login', { body: { password: 'test-pass' } });
+  let rr = await ops([{ op: 'update', id: tag.id, fields: { title: 'Key Tag — GET UP (Natural)' } }]);
+  const tg = rr.json.draft.products.find((p) => p.id === tag.id);
+  await ops([{ op: 'approve', id: tag.id, rev: tg.rev }]);
+  await call('/api/studio/publish', { body: {} });
+  jar = '';
+  const old = await worker.fetch(new Request(`${ORIGIN}/p/${tag.id}/`), env, ctx);
+  assert.equal(old.status, 301);
+  assert.equal(new URL(old.headers.get('location')).pathname, '/p/key-tag-get-up-natural/');
+  assert.match((await call('/p/key-tag-get-up-natural/')).text, /<h1>Key Tag — GET UP \(Natural\)<\/h1>/);
+  assert.match((await call('/')).text, /href="\/p\/key-tag-get-up-natural\/"/);
+  // Stock: 2 on hand, no re-approval, "Only 2 left", cart refuses 3.
+  await call('/api/studio/login', { body: { password: 'test-pass' } });
+  let r = await ops([{ op: 'update', id: tag.id, fields: { stock: 2 } }]);
+  assert.equal(r.status, 200, r.text);
+  const t2 = r.json.draft.products.find((p) => p.id === tag.id);
+  assert.equal(t2.approvedRev, t2.rev);
+  await call('/api/studio/publish', { body: {} });
+  jar = '';
+  assert.match((await call('/key-tags')).text, /Only 2 left/);
+  const co = await call('/api/checkout', { body: { items: [{ id: tag.id, qty: 3 }] } });
+  assert.equal(co.status, 400);
+  assert.match(co.json.error, /Only 2/);
+  // A real sale of 2 takes it to 0 → Out of stock.
+  const { takeFromStock } = await import('../site/shop.js');
+  await takeFromStock(env, [{ id: tag.id, qty: 2 }]);
+  const pub = await env.DATA.get('catalog:published', 'json');
+  const pt = pub.products.find((p) => p.id === tag.id);
+  assert.equal(pt.stock, 0); assert.equal(pt.soldOut, true);
+  assert.match((await call('/key-tags')).text, /disabled>Out of stock</);
+  // Blank = stop counting.
+  await call('/api/studio/login', { body: { password: 'test-pass' } });
+  r = await ops([{ op: 'update', id: tag.id, fields: { stock: null, soldOut: false } }]);
+  assert.equal(r.status, 200, r.text);
+  assert.equal(r.json.draft.products.find((p) => p.id === tag.id).stock, undefined);
+});

@@ -30,6 +30,41 @@ async function recordSale(env, rec) {
   const s = (await env.DATA.get(key, 'json')) || {};
   for (const l of rec.lines || []) s[l.id] = (s[l.id] || 0) + l.qty;
   await env.DATA.put(key, JSON.stringify(s));
+  if (env.SQUARE_ENV === 'production') await takeFromStock(env, rec.lines || []);
+}
+
+/** Real (paid, production) sales lower counted stock; at 0 the item shows Out of stock. */
+export async function takeFromStock(env, lines) {
+  for (const key of ['catalog:draft', 'catalog:published']) {
+    const c = await env.DATA.get(key, 'json');
+    if (!c || !Array.isArray(c.products)) continue;
+    let changed = false;
+    for (const l of lines) {
+      const p = c.products.find((x) => x.id === l.id);
+      if (!p || !Number.isInteger(p.stock)) continue;
+      p.stock = Math.max(0, p.stock - l.qty);
+      if (p.stock === 0) p.soldOut = true;
+      changed = true;
+    }
+    if (changed) {
+      if (key === 'catalog:draft') c.version = (c.version || 0) + 1;
+      await env.DATA.put(key, JSON.stringify(c));
+    }
+  }
+}
+
+/** Web address name for a product, from its title ("Key Tag — GET UP (Natural)" → key-tag-get-up-natural). */
+export const slugOf = (title) => String(title || '').toLowerCase().replace(/\*/g, '').replace(/[’']/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 80);
+/** A product's page address: its title-based name when no other live product shares it, else its id. */
+export function productPath(catalog, p) {
+  const s = slugOf(p.title);
+  const clash = !s || catalog.products.some((x) => x !== p && isLive(x) && (slugOf(x.title) === s || x.id === s));
+  return `/p/${clash ? p.id : s}/`;
+}
+/** Finds a live product by its id or its title-based name. */
+export function findProduct(catalog, key) {
+  const live = catalog.products.filter(isLive);
+  return live.find((x) => x.id === key) || live.find((x) => slugOf(x.title) === key) || null;
 }
 
 /** Public view of a product: never exposes owner notes or source paths. */
@@ -53,6 +88,7 @@ export function priceCart(catalog, body) {
     const p = byId.get(it.id);
     if (!p) throw new CartError('One item in your bag is no longer available. Please remove it and try again.');
     if (p.soldOut === true) throw new CartError(`${p.title} is out of stock right now. Please remove it and try again.`);
+    if (Number.isInteger(p.stock) && it.qty > p.stock) throw new CartError(`Only ${p.stock} of ${p.title} left. Please lower the quantity and try again.`);
     merged.set(p.id, (merged.get(p.id) || 0) + it.qty);
   }
   const lines = [];
@@ -60,6 +96,7 @@ export function priceCart(catalog, body) {
   for (const [id, qty] of merged) {
     if (qty > 100) throw new CartError('Quantities must be whole numbers from 1 to 100.');
     const p = byId.get(id);
+    if (Number.isInteger(p.stock) && qty > p.stock) throw new CartError(`Only ${p.stock} of ${p.title} left. Please lower the quantity and try again.`);
     if (!Number.isInteger(p.price) || p.price <= 0) throw new CartError(`${p.title} is not available for checkout.`);
     lines.push({ id, title: p.title, type: p.type, qty, unit: p.price });
     subtotal += p.price * qty; count += qty;
