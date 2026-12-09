@@ -1,6 +1,6 @@
 // Uncle Mike Can Do It — storefront, checkout, inquiries (and the private studio).
 import { getCatalog, getSales, isLive, priceCart, CartError, createCheckout, verifyOrder, verifySquareSignature, handleSquareEvent } from './shop.js';
-import { homePage, productPage, thanksPage, notFoundPage, catalogJson } from './render.js';
+import { homePage, productPage, collectionPage, COLLECTION_PAGES, thanksPage, notFoundPage, catalogJson } from './render.js';
 import { handleStudio } from './studio.js';
 
 const SECURITY = {
@@ -80,6 +80,11 @@ async function route(request, env, ctx) {
         const catalog = await getCatalog(env);
         const p = catalog.products.find((x) => x.id === id && isLive(x));
         return p ? html(productPage(catalog, p, url.origin, await getSales(env))) : html(notFoundPage(), 404);
+      }
+      if (COLLECTION_PAGES[path.replace(/\/$/, '')] && request.method === 'GET') {
+        const key = path.replace(/\/$/, '');
+        if (path.endsWith('/')) return Response.redirect(url.origin + key, 301);
+        return html(collectionPage(await getCatalog(env), key, url.origin, await getSales(env)));
       }
       if (path === '/thanks/' && request.method === 'GET') return html(thanksPage(await getCatalog(env)), 200, 'no-store');
       if (path === '/stickers' || path.startsWith('/stickers/') && !/\.(png|jpe?g|webp|gif)$/i.test(path)) return Response.redirect(url.origin + '/#shop', 301);

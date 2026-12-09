@@ -154,6 +154,23 @@ ${catalogData(catalog)}`;
   return layout({ title: `${p.title} — ${money(p.price)} | Uncle Mike Can Do It`, description: `${p.title}. ${p.description}`.slice(0, 160), canonical: `${origin}/p/${p.id}/`, body, content: words(catalog), extraHead: `<script type="application/ld+json">${JSON.stringify(ld).replace(/</g, '\\u003c')}</script>` });
 }
 
+// Short shareable pages for one section of the shop (e.g. for Instagram): /key-tags, /hats.
+export const COLLECTION_PAGES = {
+  '/key-tags': { title: 'Key Tags', match: (p) => p.type === 'keytag', blurb: 'Leather key tags, engraved and riveted by hand.' },
+  '/hats': { title: 'Leather-Patch Hats', match: (p) => p.type === 'hat', blurb: 'Hats with a hand-engraved leather patch, riveted on.' },
+};
+export function collectionPage(catalog, key, origin, sales = {}) {
+  const c = COLLECTION_PAGES[key];
+  const items = bestFirst(catalog.products.filter((p) => isLive(p) && c.match(p)), sales);
+  const others = Object.entries(COLLECTION_PAGES).filter(([k, o]) => k !== key && catalog.products.some((p) => isLive(p) && o.match(p)));
+  const body = `<nav class="crumbs"><a href="/">← Everything</a>${others.map(([k, o]) => ` · <a href="${esc(k)}">${esc(o.title)}</a>`).join('')}</nav>
+<section class="shop"><div class="shop-head"><h1>${esc(c.title)}</h1></div><p class="lede">${esc(c.blurb)}</p>
+${items.length ? `<div class="grid">${items.map((p, i) => card(p, i < 4)).join('')}</div>` : '<p class="none">Nothing here right now — <a href="/#custom">ask Mike</a> about a custom one.</p>'}
+<p class="fine">${shipLine(catalog.shipping)}</p></section>${catalogData(catalog)}`;
+  const first = items[0]?.images?.[0];
+  return layout({ title: `${c.title} | Uncle Mike Can Do It`, description: `${c.blurb} Handmade by Uncle Mike.`, canonical: origin + key, body, content: words(catalog), extraHead: first ? `<meta property="og:image" content="${esc(origin + first)}">` : '' });
+}
+
 export function thanksPage(catalog) {
   const body = `<section class="thanks" id="thanks" data-state="checking"><h1>Checking your payment…</h1>
 <p class="lede" id="thanks-msg">One moment while we confirm your order with Square.</p><div id="thanks-lines"></div>

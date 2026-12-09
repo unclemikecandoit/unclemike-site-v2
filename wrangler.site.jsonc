@@ -7,7 +7,7 @@
   "assets": {
     "directory": "./",
     "binding": "ASSETS",
-    "run_worker_first": ["/", "/p/*", "/thanks/*", "/stickers", "/stickers/*", "/index.html", "/api/*", "/studio", "/studio/*", "/m/*"]
+    "run_worker_first": ["/", "/p/*", "/thanks/*", "/stickers", "/stickers/*", "/index.html", "/api/*", "/studio", "/studio/*", "/m/*", "/key-tags", "/key-tags/", "/hats", "/hats/"]
   },
   "kv_namespaces": [
     // Replaced with the real namespace id at deployment (after approval).
