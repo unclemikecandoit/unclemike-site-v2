@@ -222,3 +222,25 @@ test('hat color (counted) + patch design (not counted)', async () => {
   assert.deepEqual(pub.choices2.values.map((v) => v.name), ['Get Up', 'Send Me']);
   assert.equal(pub.choices.values[0].stock, undefined);
 });
+
+test('selling out leaves a Make more alert (inbox + optional phone push)', async () => {
+  const pc = await import('../site/shop.js');
+  const store = new Map(); const pushes = [];
+  const env = { DATA: { get: async (k, t) => { const v = store.get(k); return v === undefined ? null : t === 'json' ? JSON.parse(v) : v; }, put: async (k, v) => { store.set(k, v); } } };
+  const cat = { version: 1, products: [
+    { id: 'tag', title: 'Key Tag — Send Me', stock: 2 },
+    { id: 'h', title: 'Hat', choices: { label: 'Hat color', values: [{ name: 'All black', stock: 1 }, { name: 'Camo', stock: 3 }] } }] };
+  store.set('catalog:draft', JSON.stringify(cat)); store.set('catalog:published', JSON.stringify(cat)); store.set('alert:ntfy', 'umcdi-test-topic');
+  const realFetch = globalThis.fetch; globalThis.fetch = async (u, o) => { pushes.push([u, o.body]); return new Response('ok'); };
+  try {
+    assert.deepEqual(await pc.takeFromStock(env, [{ id: 'tag', qty: 1 }]), []);
+    assert.deepEqual(await pc.takeFromStock(env, [{ id: 'tag', qty: 1 }, { id: 'h', option: 'All black', qty: 1 }]), ['Key Tag — Send Me', 'Hat — All black']);
+  } finally { globalThis.fetch = realFetch; }
+  const notes = [...store.keys()].filter((k) => k.startsWith('inq:')).map((k) => JSON.parse(store.get(k)));
+  assert.equal(notes.length, 2);
+  assert.ok(notes.every((n) => n.kind === 'Make more' && n.status === 'new'));
+  assert.equal(pushes.length, 2);
+  assert.match(pushes[0][0], /ntfy\.sh\/umcdi-test-topic$/);
+  const pub = JSON.parse(store.get('catalog:published'));
+  assert.equal(pub.products[0].soldOut, true);
+});

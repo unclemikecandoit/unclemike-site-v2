@@ -7,7 +7,7 @@
 //   img:<file>          uploaded images, public at /m/<file>
 //   inq:* inqfile:* order:* oid:*  inquiries and orders (written by the public site)
 //   notes               creative notes with Brand Gate reviews
-import { BUNDLED, TYPE_LABEL, verifyOrder, shippingInfo } from './shop.js';
+import { BUNDLED, TYPE_LABEL, verifyOrder, shippingInfo, stockAlert } from './shop.js';
 import { STUDIO_HTML } from './studio-page.js';
 
 const SECURITY = { 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer', 'X-Robots-Tag': 'noindex, nofollow', 'Cache-Control': 'no-store',
@@ -408,6 +408,16 @@ export async function handleStudio(request, env, ctx, url) {
       }));
       inquiries.sort((a, b) => b.created.localeCompare(a.created)); orders.sort((a, b) => b.created.localeCompare(a.created));
       return json({ ok: true, inquiries, orders });
+    }
+    if (route === 'alerts' && method === 'POST') {
+      // Phone push for "Make more" alerts (ntfy.sh topic). { ntfy: '<topic>' | '' , test?: true }
+      const b = await request.json().catch(() => ({}));
+      if (typeof b.ntfy === 'string') {
+        if (b.ntfy && !/^[A-Za-z0-9_-]{8,64}$/.test(b.ntfy)) return json({ ok: false, error: 'Bad topic' }, 400);
+        if (b.ntfy) await env.DATA.put('alert:ntfy', b.ntfy); else await env.DATA.delete('alert:ntfy');
+      }
+      if (b.test) { await stockAlert(env, 'TEST — nothing actually sold out'); }
+      return json({ ok: true, ntfy: !!(await env.DATA.get('alert:ntfy')) });
     }
     if (route === 'inquiry' && method === 'POST') {
       const { key, status } = await request.json();

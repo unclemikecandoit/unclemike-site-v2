@@ -33,8 +33,9 @@ async function recordSale(env, rec) {
   if (env.SQUARE_ENV === 'production') await takeFromStock(env, rec.lines || []);
 }
 
-/** Real (paid, production) sales lower counted stock; at 0 the item shows Out of stock. */
+/** Real (paid, production) sales lower counted stock; at 0 the item shows Out of stock and Mike gets a "Make more" alert. */
 export async function takeFromStock(env, lines) {
+  const ranOut = [];
   for (const key of ['catalog:draft', 'catalog:published']) {
     const c = await env.DATA.get(key, 'json');
     if (!c || !Array.isArray(c.products)) continue;
@@ -45,13 +46,17 @@ export async function takeFromStock(env, lines) {
       if (l.option !== undefined && hasChoices(p)) {
         const v = p.choices.values.find((x) => x.name === l.option);
         if (!v || !Number.isInteger(v.stock)) continue;
+        const before = v.stock;
         v.stock = Math.max(0, v.stock - l.qty);
+        if (key === 'catalog:draft' && before > 0 && v.stock === 0) ranOut.push(`${p.title} — ${v.name}`);
         if (allChoicesGone(p)) p.soldOut = true;
         changed = true;
         continue;
       }
       if (!Number.isInteger(p.stock)) continue;
+      const before = p.stock;
       p.stock = Math.max(0, p.stock - l.qty);
+      if (key === 'catalog:draft' && before > 0 && p.stock === 0) ranOut.push(p.title);
       if (p.stock === 0) p.soldOut = true;
       changed = true;
     }
@@ -59,6 +64,19 @@ export async function takeFromStock(env, lines) {
       if (key === 'catalog:draft') c.version = (c.version || 0) + 1;
       await env.DATA.put(key, JSON.stringify(c));
     }
+  }
+  for (const name of ranOut) await stockAlert(env, name);
+  return ranOut;
+}
+
+/** "Make more" alert: a note in the Studio inbox, plus a phone push if a ntfy topic is saved (KV alert:ntfy). */
+export async function stockAlert(env, name) {
+  const message = `${name} just sold out on the site. Make more, then put the new count in Studio (Products → How many on hand?) and it goes back on sale.`;
+  const id = `${Date.now().toString(36)}-${crypto.randomUUID().slice(0, 8)}`;
+  await env.DATA.put(`inq:${id}`, JSON.stringify({ kind: 'Make more', design: name, name: 'Stock alert', email: '', message, created: new Date().toISOString(), status: 'new' }));
+  const topic = await env.DATA.get('alert:ntfy');
+  if (topic && /^[A-Za-z0-9_-]{8,64}$/.test(topic)) {
+    try { await fetch(`https://ntfy.sh/${topic}`, { method: 'POST', body: message, headers: { Title: 'Out of stock: make more', Tags: 'hammer_and_wrench', Click: 'https://unclemikecandoit.com/studio' } }); } catch {}
   }
 }
 

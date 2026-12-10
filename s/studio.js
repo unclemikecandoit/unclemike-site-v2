@@ -466,8 +466,8 @@
         <div class="row" style="justify-content:space-between;margin-top:6px"><span class="meta">Order ${esc(o.ref)}${o.total != null ? ` · Paid ${money(o.total)} incl. tax` : ''}</span>${o.status === 'paid' ? `<button class="btn" data-ship="${esc(o.ref)}">${o.shippedAt ? 'Mark not shipped' : 'Mark shipped'}</button>` : ''}</div></div>`).join('') || '<p class="empty">No orders yet.</p>'}
       <h2>Messages &amp; custom requests</h2>
       ${d.inquiries.map((q) => `<div class="card" style="${q.status === 'done' ? 'opacity:.6' : ''}"><div class="row" style="justify-content:space-between"><b>${esc(q.kind)}${q.design ? ` · ${esc(q.design)}` : ''}</b><span class="meta">${new Date(q.created).toLocaleString()}</span></div>
-        <p style="white-space:pre-wrap;margin:6px 0">${esc(q.message)}</p><p class="meta">${esc(q.name)} · ${esc(q.email)}</p>
-        <div class="actions"><a class="btn primary" href="mailto:${encodeURIComponent(q.email)}?subject=${encodeURIComponent('Re: your ' + q.kind + ' request — Uncle Mike Can Do It')}">Reply by email</a>
+        <p style="white-space:pre-wrap;margin:6px 0">${esc(q.message)}</p><p class="meta">${esc(q.name)}${q.email ? ` · ${esc(q.email)}` : ''}</p>
+        <div class="actions">${q.email ? `<a class="btn primary" href="mailto:${encodeURIComponent(q.email)}?subject=${encodeURIComponent('Re: your ' + q.kind + ' request — Uncle Mike Can Do It')}">Reply by email</a>` : ''}
         ${q.file ? `<a class="btn" href="/api/studio/inqfile/${esc(q.key.slice(4))}" target="_blank" rel="noopener">See their picture</a>` : ''}
         <button class="btn" data-inq="${esc(q.key)}" data-st="${q.status === 'done' ? 'new' : 'done'}">${q.status === 'done' ? 'Mark not done' : 'Mark done'}</button></div></div>`).join('') || '<p class="empty">No messages yet.</p>'}`;
   }
