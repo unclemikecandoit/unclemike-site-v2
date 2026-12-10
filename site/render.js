@@ -61,10 +61,10 @@ ${canonical ? `<link rel="canonical" href="${esc(canonical)}">` : ''}<meta name=
 <main id="main">${body}</main>
 <footer class="foot"><div><strong>Uncle Mike Can Do It.</strong> And you can too.<br>${esc(content.footer)}</div>
 <nav aria-label="More"><a href="/#custom">Custom orders &amp; questions</a><a href="/make/">Projects &amp; stories</a><a href="/about/">About Mike</a></nav>
-<p class="fine">$10 flat shipping per order to the lower 48 states. Orders ship within 48 hours. Alaska, Hawaii, U.S. territories or outside the U.S.? <a href="/#custom" data-kind="Shipping outside the lower 48">Contact Mike before you order</a> — if you order without checking first and the order has to be refunded, any payment-processing or service charges come out of the refund. Secure checkout by Square. Prices in USD; any sales tax is shown before you pay.</p></footer>
+<p class="fine">$10 flat shipping per order to the lower 48 states. Orders usually ship within 48 hours. Alaska, Hawaii, U.S. territories or outside the U.S.? <a href="/#custom" data-kind="Shipping outside the lower 48">Contact Mike before you order</a> — if you order without checking first and the order has to be refunded, any payment-processing or service charges come out of the refund. Secure checkout by Square. Prices in USD; any sales tax is shown before you pay.</p></footer>
 <dialog id="bag" aria-labelledby="bag-title"><form method="dialog" class="bag-head"><h2 id="bag-title">Your bag</h2><button aria-label="Close bag">✕</button></form>
 <div id="bag-lines"><p class="empty">Your bag is empty. Go grab something funny.</p></div>
-<div class="bag-foot"><p class="row">Subtotal <span id="bag-subtotal">$0</span></p><p class="row">Shipping <span id="bag-ship">—</span></p><p class="sub">Total <b id="bag-total">$0</b></p><p class="fine" id="bag-note">Any sales tax is added at secure Square checkout.</p><p class="fine">$10 flat shipping to the lower 48 states · ships within 48 hours. Anywhere else? <a href="/#custom" data-kind="Shipping outside the lower 48" data-close-bag>Contact Mike before you order</a>.</p>
+<div class="bag-foot"><p class="row">Subtotal <span id="bag-subtotal">$0</span></p><p class="row">Shipping <span id="bag-ship">—</span></p><p class="sub">Total <b id="bag-total">$0</b></p><p class="fine" id="bag-note">Any sales tax is added at secure Square checkout.</p><p class="fine">$10 flat shipping to the lower 48 states · usually ships within 48 hours. Anywhere else? <a href="/#custom" data-kind="Shipping outside the lower 48" data-close-bag>Contact Mike before you order</a>.</p>
 <p id="bag-error" class="err" role="alert" hidden></p><button id="checkout" class="btn big" type="button" disabled>Checkout</button></div></dialog>
 </body></html>`;
 }
@@ -88,7 +88,7 @@ function catalogData(catalog) {
 
 export function shipLine(s) {
   if (!s) return '';
-  const parts = s.envelope === s.package ? [`Shipping ${money(s.envelope)} flat per order to the lower 48 states`, 'ships within 48 hours'] : [`Shipping: stickers & sheets ${money(s.envelope)}`, `orders with a hat or shirt ${money(s.package)}`];
+  const parts = s.envelope === s.package ? [`Shipping ${money(s.envelope)} flat per order to the lower 48 states`, 'usually ships within 48 hours'] : [`Shipping: stickers & sheets ${money(s.envelope)}`, `orders with a hat or shirt ${money(s.package)}`];
   if (s.freeOver > 0) parts.push(`free over ${money(s.freeOver)}`);
   return parts.join(' · ') + '.';
 }
