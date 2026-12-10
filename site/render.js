@@ -6,7 +6,7 @@ const words = (catalog) => ({ ...DEFAULT_CONTENT, ...(catalog && catalog.content
 
 export const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 export const money = (c) => (c % 100 === 0 ? '$' + c / 100 : c < 100 ? c + '¢' : '$' + (c / 100).toFixed(2));
-const ASSET_V = '15'; // bump when s/site.css or s/shop.js change
+const ASSET_V = '16'; // bump when s/site.css or s/shop.js change
 const small = (src) => src.replace(/\.jpg$/, '-sm.jpg');
 const soldOut = (p) => p.soldOut === true;
 // Price bar: one entry per kind of product actually in the shop, cheapest price shown.
@@ -69,7 +69,7 @@ ${canonical ? `<link rel="canonical" href="${esc(canonical)}">` : ''}<meta name=
 </body></html>`;
 }
 
-const fewLeft = (p) => !soldOut(p) && Number.isInteger(p.stock) && p.stock > 0 && p.stock <= 3 ? `Only ${p.stock} left` : '';
+const fewLeft = () => ''; // stock counts stay on the back end only
 function card(p, eager, catalog) {
   const img = p.images[0];
   const href = catalog ? productPath(catalog, p) : `/p/${p.id}/`;
@@ -145,7 +145,7 @@ export function productPage(catalog, p, origin, sales = {}) {
   const more = bestFirst(live.filter((x) => x.collection === p.collection && x.id !== p.id), sales).slice(0, 8);
   const ld = { '@context': 'https://schema.org', '@type': 'Product', name: p.title, description: p.description, image: p.images.map((i) => origin + i), offers: { '@type': 'Offer', price: (p.price / 100).toFixed(2), priceCurrency: 'USD', availability: soldOut(p) ? 'https://schema.org/OutOfStock' : 'https://schema.org/InStock' } };
   const shirt = p.type === 'sticker' && live.some((x) => x.type === 'tshirt' || x.type === 'sweatshirt') ? `<p class="also">Want this on a shirt? <a href="/#custom" data-kind="T-shirt" data-design="${esc(p.title)}">T-shirt ${money(catalog.prices.tshirt)} · sweatshirt ${money(catalog.prices.sweatshirt)}</a></p>` : '';
-  const picker = hasChoices(p) && !soldOut(p) ? `<label class="pick">${esc(p.choices.label)}<select id="opt-${esc(p.id)}" required><option value="">Choose ${esc(p.choices.label.toLowerCase())}…</option>${p.choices.values.map((v) => `<option value="${esc(v.name)}"${v.stock === 0 ? ' disabled' : ''}>${esc(v.name)}${v.stock === 0 ? ' — sold out' : Number.isInteger(v.stock) && v.stock <= 3 ? ` — only ${v.stock} left` : ''}</option>`).join('')}</select></label>` : '';
+  const picker = hasChoices(p) && !soldOut(p) ? `<label class="pick">${esc(p.choices.label)}<select id="opt-${esc(p.id)}" required><option value="">Choose ${esc(p.choices.label.toLowerCase())}…</option>${p.choices.values.map((v) => `<option value="${esc(v.name)}"${v.stock === 0 ? ' disabled' : ''}>${esc(v.name)}${v.stock === 0 ? ' — sold out' : ''}</option>`).join('')}</select></label>` : '';
   const picker2 = hasChoices2(p) && !soldOut(p) ? `<label class="pick">${esc(p.choices2.label)}<select id="opt2-${esc(p.id)}" required><option value="">Choose ${esc(p.choices2.label.toLowerCase())}…</option>${p.choices2.values.map((v) => `<option value="${esc(v.name)}">${esc(v.name)}</option>`).join('')}</select></label>` : '';
   const buy = soldOut(p) ? `<button class="btn big" type="button" disabled>Out of stock</button><p class="also">Want to know when it’s back? <a href="/#custom" data-kind="Question" data-design="${esc(p.title)}">Ask Mike</a>.</p>` : `<button class="btn big" type="button" data-add="${esc(p.id)}" data-open-after>Add to bag</button>`;
   const body = `<nav class="crumbs"><a href="/#shop">← All products</a></nav>

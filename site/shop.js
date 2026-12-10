@@ -134,11 +134,11 @@ export function priceCart(catalog, body) {
       const k = id + '\u0000' + option;
       const total = (perChoice.get(k) || 0) + qty;
       perChoice.set(k, total);
-      if (Number.isInteger(c.stock) && total > c.stock) throw new CartError(`Only ${c.stock} of ${p.title} — ${c.name} left. Please lower the quantity and try again.`);
+      if (Number.isInteger(c.stock) && total > c.stock) throw new CartError(`We don't have that many of ${p.title} — ${c.name} right now. Please lower the quantity, or send a message about a bigger order.`);
       line.option = option; parts.push(c.name);
     } else if (Number.isInteger(p.stock)) {
       const total = (perChoice.get(id) || 0) + qty; perChoice.set(id, total);
-      if (total > p.stock) throw new CartError(`Only ${p.stock} of ${p.title} left. Please lower the quantity and try again.`);
+      if (total > p.stock) throw new CartError(`We don't have that many of ${p.title} right now. Please lower the quantity, or send a message about a bigger order.`);
     }
     if (option2 !== undefined) { line.option2 = option2; parts.push(option2); }
     line.title = parts.join(' — ');

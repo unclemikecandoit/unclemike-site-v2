@@ -140,10 +140,10 @@ test('clean product addresses and stock counts', async () => {
   assert.equal(t2.approvedRev, t2.rev);
   await call('/api/studio/publish', { body: {} });
   jar = '';
-  assert.match((await call('/key-tags')).text, /Only 2 left/);
+  assert.doesNotMatch((await call('/key-tags')).text, /left/i);
   const co = await call('/api/checkout', { body: { items: [{ id: tag.id, qty: 3 }] } });
   assert.equal(co.status, 400);
-  assert.match(co.json.error, /Only 2/);
+  assert.match(co.json.error, /that many/);
   // A real sale of 2 takes it to 0 → Out of stock.
   const { takeFromStock } = await import('../site/shop.js');
   await takeFromStock(env, [{ id: tag.id, qty: 2 }]);
@@ -176,13 +176,13 @@ test('pick-your-color hats: a choice per color, each with its own count', async 
   assert.match(hats, />Choose options</);
   const page = (await call(`/p/custom-leather-patch-hat-pick-your-color/`)).text;
   assert.match(page, /<select id="opt-/);
-  assert.match(page, /Camo \/ black mesh — only 3 left/);
+  assert.doesNotMatch(page, /only \d+ left/i);
   // Checkout needs a valid color, and no more than that color has.
   const pc = await import('../site/shop.js');
   const c2 = await env.DATA.get('catalog:published', 'json');
   assert.throws(() => pc.priceCart(c2, { items: [{ id: hat.id, qty: 1 }] }), /choose a hat color/);
   assert.throws(() => pc.priceCart(c2, { items: [{ id: hat.id, option: 'Pink', qty: 1 }] }), /choose a hat color/);
-  assert.throws(() => pc.priceCart(c2, { items: [{ id: hat.id, option: 'All black', qty: 2 }, { id: hat.id, option: 'All black', qty: 2 }] }), /Only 3/);
+  assert.throws(() => pc.priceCart(c2, { items: [{ id: hat.id, option: 'All black', qty: 2 }, { id: hat.id, option: 'All black', qty: 2 }] }), /that many/);
   const ok = pc.priceCart(c2, { items: [{ id: hat.id, option: 'All black', qty: 2 }, { id: hat.id, option: 'Camo / black mesh', qty: 1 }] });
   assert.deepEqual(ok.lines.map((l) => [l.title, l.qty]), [['Custom Leather-Patch Hat — Pick Your Color — All black', 2], ['Custom Leather-Patch Hat — Pick Your Color — Camo / black mesh', 1]]);
   assert.equal(ok.subtotal, 2999 * 3);
@@ -215,8 +215,8 @@ test('hat color (counted) + patch design (not counted)', async () => {
   assert.deepEqual(ok.lines.map((l) => [l.title, l.option, l.option2, l.qty]), [['Hat — All black — Get Up', 'All black', 'Get Up', 2], ['Hat — All black — Send Me', 'All black', 'Send Me', 1]]);
   assert.equal(ok.shipping, 1000);
   // Same color across different patches counts against that color's stock (3).
-  assert.throws(() => pc.priceCart(cat, { items: [{ id: 'h', option: 'All black', option2: 'Get Up', qty: 2 }, { id: 'h', option: 'All black', option2: 'Send Me', qty: 2 }] }), /Only 3/);
-  assert.throws(() => pc.priceCart(cat, { items: [{ id: 'h', option: 'Camo / black mesh', option2: 'Get Up', qty: 2 }] }), /Only 1/);
+  assert.throws(() => pc.priceCart(cat, { items: [{ id: 'h', option: 'All black', option2: 'Get Up', qty: 2 }, { id: 'h', option: 'All black', option2: 'Send Me', qty: 2 }] }), /that many/);
+  assert.throws(() => pc.priceCart(cat, { items: [{ id: 'h', option: 'Camo / black mesh', option2: 'Get Up', qty: 2 }] }), /that many/);
   // Public view carries both menus, never counts.
   const pub = pc.publicProduct(cat.products[0]);
   assert.deepEqual(pub.choices2.values.map((v) => v.name), ['Get Up', 'Send Me']);
