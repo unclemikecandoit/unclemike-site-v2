@@ -115,7 +115,7 @@ async function route(request, env, ctx) {
         try {
           const r = await verifyOrder(env, path.slice(11));
           if (!r.found) return json({ ok: false, error: 'Order not found' }, 404);
-          return json({ ok: true, paid: r.paid, lines: r.rec.lines.map(({ id, title, qty, unit }) => ({ id, title, qty, unit })) });
+          return json({ ok: true, paid: r.paid, lines: r.rec.lines.map(({ id, option, title, qty, unit }) => ({ id, ...(option !== undefined ? { option } : {}), title, qty, unit })) });
         } catch (e) {
           console.error('verify', e);
           return json({ ok: false, error: 'Could not reach Square to confirm yet.' }, 502);

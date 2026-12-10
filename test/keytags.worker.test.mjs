@@ -157,3 +157,49 @@ test('clean product addresses and stock counts', async () => {
   assert.equal(r.status, 200, r.text);
   assert.equal(r.json.draft.products.find((p) => p.id === tag.id).stock, undefined);
 });
+
+test('pick-your-color hats: a choice per color, each with its own count', async () => {
+  jar = '';
+  await call('/api/studio/login', { body: { password: 'test-pass' } });
+  const colors = ['Gray / white mesh', 'Camo / black mesh', 'All black'];
+  let r = await ops([{ op: 'create', fields: { title: 'Custom Leather-Patch Hat — Pick Your Color', type: 'hat', price: 2999, collection: 'Leather-Patch Hats', images: ['/img/p/hat-gray-white.jpg'], choices: { label: 'Hat color', values: colors.map((name) => ({ name, stock: 3 })) } } }]);
+  assert.equal(r.status, 200, r.text);
+  const hat = r.json.draft.products.find((p) => p.title.startsWith('Custom Leather-Patch Hat'));
+  assert.deepEqual(hat.images, ['/img/p/hat-gray-white.jpg']);
+  await ops([{ op: 'approve', id: hat.id, rev: hat.rev }]);
+  await call('/api/studio/publish', { body: {} });
+  jar = '';
+  const cat = (await call('/api/catalog')).json;
+  assert.equal(cat.products.find((p) => p.id === hat.id).choices.values.length, 3);
+  // Card links to the product page to choose; the page has the color picker.
+  const hats = (await call('/hats')).text;
+  assert.match(hats, />Choose hat color</);
+  const page = (await call(`/p/custom-leather-patch-hat-pick-your-color/`)).text;
+  assert.match(page, /<select id="opt-/);
+  assert.match(page, /Camo \/ black mesh — only 3 left/);
+  // Checkout needs a valid color, and no more than that color has.
+  const pc = await import('../site/shop.js');
+  const c2 = await env.DATA.get('catalog:published', 'json');
+  assert.throws(() => pc.priceCart(c2, { items: [{ id: hat.id, qty: 1 }] }), /choose a hat color/);
+  assert.throws(() => pc.priceCart(c2, { items: [{ id: hat.id, option: 'Pink', qty: 1 }] }), /choose a hat color/);
+  assert.throws(() => pc.priceCart(c2, { items: [{ id: hat.id, option: 'All black', qty: 2 }, { id: hat.id, option: 'All black', qty: 2 }] }), /Only 3/);
+  const ok = pc.priceCart(c2, { items: [{ id: hat.id, option: 'All black', qty: 2 }, { id: hat.id, option: 'Camo / black mesh', qty: 1 }] });
+  assert.deepEqual(ok.lines.map((l) => [l.title, l.qty]), [['Custom Leather-Patch Hat — Pick Your Color — All black', 2], ['Custom Leather-Patch Hat — Pick Your Color — Camo / black mesh', 1]]);
+  assert.equal(ok.subtotal, 2999 * 3);
+  // Sales count each color down; a color at 0 is sold out and can't be picked.
+  await pc.takeFromStock(env, ok.lines);
+  await pc.takeFromStock(env, [{ id: hat.id, option: 'All black', qty: 1 }]);
+  const pub = await env.DATA.get('catalog:published', 'json');
+  const ph = pub.products.find((p) => p.id === hat.id);
+  assert.deepEqual(ph.choices.values.map((v) => v.stock), [3, 2, 0]);
+  assert.notEqual(ph.soldOut, true);
+  const page2 = (await call(`/p/custom-leather-patch-hat-pick-your-color/`)).text;
+  assert.match(page2, /<option value="All black" disabled>All black — sold out/);
+  assert.throws(() => pc.priceCart(pub, { items: [{ id: hat.id, option: 'All black', qty: 1 }] }), /out of stock/);
+  const draft = await env.DATA.get('catalog:draft', 'json');
+  assert.deepEqual(draft.products.find((p) => p.id === hat.id).choices.values.map((v) => v.stock), [3, 2, 0]);
+  // Every color gone → the whole product shows Out of stock.
+  await pc.takeFromStock(env, [{ id: hat.id, option: 'Gray / white mesh', qty: 3 }, { id: hat.id, option: 'Camo / black mesh', qty: 2 }]);
+  const pub2 = await env.DATA.get('catalog:published', 'json');
+  assert.equal(pub2.products.find((p) => p.id === hat.id).soldOut, true);
+});

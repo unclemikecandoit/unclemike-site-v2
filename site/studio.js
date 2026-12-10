@@ -76,7 +76,7 @@ async function saveDraft(env, draft, prev) {
 }
 const needsReview = (p) => p.status !== 'hidden' && p.approvedRev !== p.rev;
 const gateHold = (p) => brandGate(p.gate).decision === 'HOLD';
-const publicFields = ({ id, type, title, collection, description, price, images, featured, soldOut, stock }) => ({ id, type, title, collection, description, price, images, status: 'live', ...(Number.isFinite(featured) ? { featured } : {}), ...(soldOut === true ? { soldOut: true } : {}), ...(Number.isInteger(stock) ? { stock } : {}) });
+const publicFields = ({ id, type, title, collection, description, price, images, featured, soldOut, stock, choices }) => ({ id, type, title, collection, description, price, images, status: 'live', ...(Number.isFinite(featured) ? { featured } : {}), ...(soldOut === true ? { soldOut: true } : {}), ...(Number.isInteger(stock) ? { stock } : {}), ...(choices ? { choices } : {}) });
 
 /** Builds the public snapshot: approved current revisions, else the last published revision. */
 export function buildPublished(draft, prevPublished) {
@@ -85,7 +85,7 @@ export function buildPublished(draft, prevPublished) {
   for (const p of draft.products) {
     if (p.status !== 'live' || gateHold(p)) continue;
     if (p.approvedRev === p.rev) products.push(publicFields(p));
-    else if (prev.has(p.id)) { const { featured, soldOut, stock, ...old } = prev.get(p.id); products.push({ ...old, ...(Number.isFinite(p.featured) ? { featured: p.featured } : {}), ...(p.soldOut === true ? { soldOut: true } : {}), ...(Number.isInteger(p.stock) ? { stock: p.stock } : {}) }); } // featuring and stock follow the studio without re-approval
+    else if (prev.has(p.id)) { const { featured, soldOut, stock, choices, ...old } = prev.get(p.id); products.push({ ...old, ...(Number.isFinite(p.featured) ? { featured: p.featured } : {}), ...(p.soldOut === true ? { soldOut: true } : {}), ...(Number.isInteger(p.stock) ? { stock: p.stock } : {}), ...(p.choices ? { choices: p.choices } : {}) }); } // featuring, stock and choices follow the studio without re-approval
   }
   return { version: new Date().toISOString(), prices: draft.prices, shipping: draft.shipping, content: draft.content, products };
 }
@@ -106,6 +106,27 @@ function applyFields(p, f, draft) {
     if (f.stock === null) delete p.stock;
     else if (!Number.isInteger(f.stock) || f.stock < 0 || f.stock > 100000) throw new Error('How many on hand must be a whole number (or blank).');
     else { p.stock = f.stock; if (f.stock === 0) p.soldOut = true; else delete p.soldOut; }
+  }
+  if (f.choices !== undefined) {
+    // Choices a customer picks from (e.g. hat color), each with its own count on hand (null = not counted).
+    if (f.choices === null) delete p.choices;
+    else {
+      const label = cleanText(f.choices.label, 40);
+      const vals = Array.isArray(f.choices.values) ? f.choices.values : [];
+      if (!label) throw new Error('Give the choice a name, like "Hat color".');
+      if (!vals.length || vals.length > 20) throw new Error('List between 1 and 20 choices.');
+      const seen = new Set();
+      const values = vals.map((v) => {
+        const name = cleanText(v && v.name, 60);
+        if (!name) throw new Error('Each choice needs a name.');
+        if (seen.has(name.toLowerCase())) throw new Error(`"${name}" is listed twice.`);
+        seen.add(name.toLowerCase());
+        if (v.stock !== null && v.stock !== undefined && (!Number.isInteger(v.stock) || v.stock < 0 || v.stock > 100000)) throw new Error(`How many "${name}" on hand must be a whole number (or blank).`);
+        return { name, stock: Number.isInteger(v.stock) ? v.stock : null };
+      });
+      p.choices = { label, values };
+      if (values.every((v) => v.stock === 0)) p.soldOut = true; else if (values.some((v) => v.stock !== 0)) delete p.soldOut;
+    }
   }
   if (f.gate !== undefined) p.gate = { message: cleanText(f.gate.message, 500) || '', scores: Object.fromEntries(CRITERIA.map((c) => [c, f.gate.scores?.[c]]).filter(([, v]) => Number.isInteger(v))), holds: Object.fromEntries(Object.keys(HOLDS).map((k) => [k, f.gate.holds?.[k] === true])) };
 }
@@ -146,7 +167,7 @@ function runOps(draft, ops) {
       const f = op.fields || {};
       const now = new Date().toISOString();
       const p = { id: uniqueId(draft, f.title || 'new-item'), type: 'sticker', title: 'New item', collection: 'New Arrivals', description: '', price: 0, images: [PLACEHOLDER_IMAGE], status: 'live', rev: 1, approvedRev: 0, source: 'manual', ownerNote: '', createdAt: now, updatedAt: now };
-      applyFields(p, { collection: 'New Arrivals', ...f, images: undefined }, draft);
+      applyFields(p, { collection: 'New Arrivals', ...f }, draft);
       if (!Number.isInteger(p.price) || p.price < 1) throw new Error('Give the new product a price.');
       draft.products.unshift(p);
     }

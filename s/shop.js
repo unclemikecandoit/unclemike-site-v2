@@ -6,11 +6,18 @@
   const dataEl = $('#catalog-data');
   const DATA = dataEl ? JSON.parse(dataEl.textContent) : { items: {}, ship: null };
   const CAT = DATA.items;
+  // Bag keys are a product id, or "id~choice" for products with choices (e.g. hat color).
+  const SEP = '~';
+  const baseOf = (k) => k.split(SEP)[0];
+  const optOf = (k) => (k.includes(SEP) ? k.slice(k.indexOf(SEP) + 1) : undefined);
+  const info = (k) => CAT[baseOf(k)];
+  const valid = (k) => { const c = info(k); if (!c) return false; const o = optOf(k); return c.o ? o !== undefined && c.o.includes(o) : o === undefined; };
+  const titleOf = (k) => info(k).t + (optOf(k) !== undefined ? ' — ' + optOf(k) : '');
   const PACKAGE = new Set(['hat', 'tshirt', 'sweatshirt']);
   const shipFor = (ids, sub) => {
     const s = DATA.ship; if (!s) return 0;
     if (s.freeOver > 0 && sub >= s.freeOver) return 0;
-    return ids.some((id) => PACKAGE.has(CAT[id].y)) ? s.package : s.envelope;
+    return ids.some((id) => PACKAGE.has(info(id).y)) ? s.package : s.envelope;
   };
   const KEY = 'um-bag-v2';
   const money = (c) => (c % 100 === 0 ? '$' + c / 100 : c < 100 ? c + '¢' : '$' + (c / 100).toFixed(2));
@@ -18,15 +25,15 @@
   const save = (b) => { try { localStorage.setItem(KEY, JSON.stringify(b)); } catch {} };
   let bag = load();
   // Drop anything no longer sold (only when we know the full catalog).
-  if (dataEl) for (const id of Object.keys(bag)) if (!CAT[id]) delete bag[id];
+  if (dataEl) for (const id of Object.keys(bag)) if (!valid(id)) delete bag[id];
 
   const dlg = $('#bag');
   const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 
   function render() {
-    const ids = Object.keys(bag).filter((id) => CAT[id]);
+    const ids = Object.keys(bag).filter(valid);
     const count = ids.reduce((n, id) => n + bag[id], 0);
-    const sub = ids.reduce((n, id) => n + bag[id] * CAT[id].p, 0);
+    const sub = ids.reduce((n, id) => n + bag[id] * info(id).p, 0);
     $('#bag-count').textContent = count;
     $('#bag-subtotal').textContent = money(sub);
     const ship = count ? shipFor(ids, sub) : 0;
@@ -35,8 +42,8 @@
     const s = DATA.ship;
     $('#bag-note').textContent = (s && s.freeOver > 0 && count && ship > 0 && sub < s.freeOver ? `Add ${money(s.freeOver - sub)} more for free shipping. ` : '') + 'Any sales tax is added at secure Square checkout.';
     $('#checkout').disabled = count === 0;
-    $('#bag-lines').innerHTML = ids.length ? ids.map((id) => `<div class="line"><img src="${esc(CAT[id].i)}" alt=""><div><div class="t">${esc(CAT[id].t)}</div><div class="u">${money(CAT[id].p)} each</div></div>
-      <div class="qty"><button type="button" data-dec="${esc(id)}" aria-label="One fewer ${esc(CAT[id].t)}">−</button><span>${bag[id]}</span><button type="button" data-inc="${esc(id)}" aria-label="One more ${esc(CAT[id].t)}">+</button></div></div>`).join('')
+    $('#bag-lines').innerHTML = ids.length ? ids.map((id) => `<div class="line"><img src="${esc(info(id).i)}" alt=""><div><div class="t">${esc(titleOf(id))}</div><div class="u">${money(info(id).p)} each</div></div>
+      <div class="qty"><button type="button" data-dec="${esc(id)}" aria-label="One fewer ${esc(titleOf(id))}">−</button><span>${bag[id]}</span><button type="button" data-inc="${esc(id)}" aria-label="One more ${esc(titleOf(id))}">+</button></div></div>`).join('')
       : '<p class="empty">Your bag is empty. Go grab something funny.</p>';
     save(bag);
   }
@@ -55,14 +62,20 @@
     const t = e.target.closest('button,a');
     if (!t) return;
     if (t.dataset.add) {
-      const id = t.dataset.add;
+      let id = t.dataset.add;
       if (!CAT[id]) return;
+      if (CAT[id].o) {
+        const sel = document.getElementById('opt-' + id);
+        if (!sel || !sel.value) { if (sel) { sel.focus(); sel.classList.add('need'); setTimeout(() => sel.classList.remove('need'), 1500); } return; }
+        id = id + SEP + sel.value;
+        if (!valid(id)) return;
+      }
       bag[id] = Math.min(100, (bag[id] || 0) + 1);
       render();
       const b = $('.bag-btn'); b.classList.remove('bump'); void b.offsetWidth; b.classList.add('bump');
       t.classList.add('added'); const label = t.textContent; t.textContent = 'Added ✓';
       setTimeout(() => { t.classList.remove('added'); t.textContent = label; }, 1200);
-      if (t.hasAttribute('data-open-after')) openBag(); else toast(`${CAT[id].t} added`);
+      if (t.hasAttribute('data-open-after')) openBag(); else toast(`${titleOf(id)} added`);
     } else if (t.hasAttribute('data-open-bag')) { $('.toast')?.remove(); openBag(); }
     else if (t.dataset.inc) { bag[t.dataset.inc] = Math.min(100, bag[t.dataset.inc] + 1); render(); }
     else if (t.dataset.dec) { const id = t.dataset.dec; if (--bag[id] <= 0) delete bag[id]; render(); }
@@ -71,9 +84,9 @@
     if (t.hasAttribute('data-close-bag')) {
       dlg.close();
       // Pre-fill the request with what's in the bag so Mike can quote it.
-      const f = $('#inquiry'), ids = Object.keys(bag).filter((id) => CAT[id]);
-      if (f && ids.length && !f.message.value) f.message.value = 'Country: \nItems: ' + ids.map((id) => `${bag[id]} x ${CAT[id].t}`).join(', ');
-      if (!f && ids.length) sessionStorage.setItem('um-inq-items', ids.map((id) => `${bag[id]} x ${CAT[id].t}`).join(', '));
+      const f = $('#inquiry'), ids = Object.keys(bag).filter(valid);
+      if (f && ids.length && !f.message.value) f.message.value = 'Country: \nItems: ' + ids.map((id) => `${bag[id]} x ${titleOf(id)}`).join(', ');
+      if (!f && ids.length) sessionStorage.setItem('um-inq-items', ids.map((id) => `${bag[id]} x ${titleOf(id)}`).join(', '));
     }
     if (t.dataset.kind) {
       const f = $('#inquiry');
@@ -110,7 +123,7 @@
     const btn = e.currentTarget, err = $('#bag-error');
     btn.disabled = true; btn.textContent = 'Opening secure checkout…'; err.hidden = true;
     try {
-      const items = Object.entries(bag).filter(([id]) => CAT[id]).map(([id, qty]) => ({ id, qty }));
+      const items = Object.entries(bag).filter(([id]) => valid(id)).map(([id, qty]) => (optOf(id) !== undefined ? { id: baseOf(id), option: optOf(id), qty } : { id, qty }));
       const r = await fetch('/api/checkout', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ items }) });
       const d = await r.json().catch(() => ({}));
       if (!r.ok || !d.ok || !d.url) throw new Error(d.error || 'Checkout is unavailable right now.');
@@ -164,7 +177,7 @@
         if (r.status === 404) return show('notfound');
         if (d.ok && d.paid) {
           // Remove only what was purchased.
-          for (const l of d.lines) { if (bag[l.id]) { bag[l.id] -= l.qty; if (bag[l.id] <= 0) delete bag[l.id]; } }
+          for (const l of d.lines) { const k = l.option !== undefined ? l.id + SEP + l.option : l.id; if (bag[k]) { bag[k] -= l.qty; if (bag[k] <= 0) delete bag[k]; } }
           render();
           $('#thanks-lines').innerHTML = '<ul class="lines">' + d.lines.map((l) => `<li><span>${l.qty} × ${esc(l.title)}</span><b>${money(l.qty * l.unit)}</b></li>`).join('') + '</ul>';
           return show('paid');

@@ -92,6 +92,7 @@
     if (Number.isFinite(p.featured)) out.push('<span class="b info">★ Featured</span>');
     if (isHold(p)) out.push('<span class="b bad">Brand Gate HOLD</span>');
     if (p.soldOut) out.push('<span class="b bad">Out of stock</span>');
+    else if (p.choices && p.choices.values) out.push(`<span class="b info">${p.choices.values.length} ${esc(p.choices.label.toLowerCase())}s · ${p.choices.values.reduce((n, v) => n + (Number.isInteger(v.stock) ? v.stock : 0), 0)} on hand</span>`);
     else if (Number.isInteger(p.stock)) out.push(`<span class="b info">${p.stock} on hand</span>`);
     if (p.status === 'hidden') out.push('<span class="b">Hidden</span>');
     else if (needsReview(p)) out.push(`<span class="b review">${p.approvedRev ? 'Edited — re-approve' : 'Needs review'}</span>`);
@@ -166,6 +167,11 @@
       <label>Description (customers see this)<textarea name="description" rows="3" maxlength="1000">${esc(p.description)}</textarea></label>
       <label class="row" style="flex-direction:row;gap:8px;color:var(--ink)"><input type="checkbox" data-soldout ${p.soldOut ? 'checked' : ''} style="width:auto"> Out of stock <span class="meta" style="font-size:12px;color:var(--mute)">(customers see it but can’t buy it; changes right after you Publish, no re-approval needed)</span></label>
       <label>How many on hand? <span class="meta" style="font-size:12px;color:var(--mute)">(blank = don’t count. Each real sale counts down; at 0 it shows Out of stock. Changes after you Publish, no re-approval needed)</span><input type="number" min="0" step="1" inputmode="numeric" data-stock value="${Number.isInteger(p.stock) ? p.stock : ''}" placeholder="not counted"></label>
+      <details ${p.choices ? 'open' : ''}><summary>Customer picks a choice (e.g. hat color) ${p.choices ? '' : '(optional)'}</summary>
+        <div class="box"><label>Name of the choice<input data-choice-label value="${esc(p.choices ? p.choices.label : 'Hat color')}" maxlength="40"></label>
+        <label>One per line: name, then a colon and how many on hand (leave the number off to not count)<textarea data-choice-values rows="6" placeholder="Gray / white mesh: 3">${esc(p.choices ? p.choices.values.map((v) => v.name + (Number.isInteger(v.stock) ? ': ' + v.stock : '')).join('\n') : '')}</textarea></label>
+        <div class="actions"><button class="btn" type="button" data-save-choices>Save choices</button>${p.choices ? '<button class="btn danger" type="button" data-clear-choices>Remove choices</button>' : ''}</div>
+        <p class="meta" style="font-size:12px;color:var(--mute)">Each real sale counts down that choice; at 0 it shows “sold out” and can’t be picked. Changes after you Publish, no re-approval needed.</p></div></details>
       <label class="btn" style="display:inline-block;width:auto;cursor:pointer">📷 Add photos<input type="file" accept="image/*" multiple hidden data-addphotos="${esc(p.id)}"></label>
       <details><summary>Brand Gate ${p.gate ? '' : '(optional)'}</summary>${gateHtml(p.gate, 'pg')}</details>
       <div class="actions">
@@ -243,6 +249,20 @@
     else if (t.dataset.analyze) { t.disabled = true; t.textContent = 'Reading photo…'; try { const d = await api('analyze', { body: { id } }); S.draft = d.draft; toast('Photo read — check the suggestion.'); } catch (x) { toast(x.message, 5000); await refreshState(); } renderProducts(); }
     else if (t.dataset.mergeinto) { if (await ops([{ op: 'merge', ids: [t.dataset.mergeinto, t.dataset.from] }], 'Photos added to the existing product.')) open = t.dataset.mergeinto; renderProducts(); }
     else if (t.dataset.notdup) ops([{ op: 'notdup', id }], 'Marked as a different design.');
+    else if (t.hasAttribute('data-save-choices')) {
+      const box = t.closest('.box'); const label = $('[data-choice-label]', box).value.trim();
+      const values = []; let bad = '';
+      for (const raw of $('[data-choice-values]', box).value.split('\n')) {
+        const line = raw.trim(); if (!line) continue;
+        const m = line.match(/^(.*?)(?::\s*(\d+))?\s*$/); const name = m[1].trim();
+        if (!name) { bad = line; break; }
+        values.push({ name, stock: m[2] !== undefined ? Number(m[2]) : null });
+      }
+      if (bad) return toast('Could not read: ' + bad, 4000);
+      if (!values.length) return toast('Add at least one choice, one per line.', 4000);
+      ops([{ op: 'update', id, fields: { choices: { label, values } } }], 'Choices saved. Publish to update the shop.');
+    }
+    else if (t.hasAttribute('data-clear-choices')) { if (await ask('Remove the choices from this product?')) ops([{ op: 'update', id, fields: { choices: null } }], 'Choices removed.'); }
   });
   // New listing before photos exist (e.g. key tags): shows a "photo coming soon" picture.
   document.addEventListener('click', async (e) => {

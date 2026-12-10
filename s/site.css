@@ -125,3 +125,9 @@ dialog#bag::backdrop{background:rgba(22,19,15,.45)}
 
 /* Out of stock: clearly not buyable */
 .add:disabled,.pdp .btn:disabled{background:#e4ddd2;color:#6b6258;border-color:#e4ddd2;cursor:not-allowed;box-shadow:none}
+
+/* Product choices (e.g. hat color) */
+.pick{display:flex;flex-direction:column;gap:6px;font-weight:600;margin:12px 0}
+.pick select{font:inherit;font-weight:400;padding:12px;border:1px solid #cfc6b8;border-radius:10px;background:#fff;max-width:360px}
+.pick select.need{outline:3px solid #e2552b}
+a.add{display:block;text-align:center;text-decoration:none}

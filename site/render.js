@@ -1,12 +1,12 @@
 // Server-rendered public pages. Everything is readable without JavaScript;
 // shop.js adds the bag. All catalog text is HTML-escaped.
-import { TYPE_LABEL, isLive, publicProduct, productPath } from './shop.js';
+import { TYPE_LABEL, isLive, publicProduct, productPath, hasChoices } from './shop.js';
 import { DEFAULT_CONTENT } from './content.js';
 const words = (catalog) => ({ ...DEFAULT_CONTENT, ...(catalog && catalog.content) });
 
 export const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 export const money = (c) => (c % 100 === 0 ? '$' + c / 100 : c < 100 ? c + '¢' : '$' + (c / 100).toFixed(2));
-const ASSET_V = '13'; // bump when s/site.css or s/shop.js change
+const ASSET_V = '14'; // bump when s/site.css or s/shop.js change
 const small = (src) => src.replace(/\.jpg$/, '-sm.jpg');
 const soldOut = (p) => p.soldOut === true;
 // Price bar: one entry per kind of product actually in the shop, cheapest price shown.
@@ -76,12 +76,12 @@ function card(p, eager, catalog) {
   return `<article class="card" data-c="${esc(p.collection)}" data-t="${esc(p.type)}" data-q="${esc((p.title + ' ' + p.description).toLowerCase())}">
 <a class="pic" href="${esc(href)}"><img src="${esc(small(img))}" alt="${esc(p.title)}" width="420" height="420" ${eager ? 'fetchpriority="high"' : 'loading="lazy"'} decoding="async"></a>
 <div class="meta"><h3><a href="${esc(href)}">${esc(p.title)}</a></h3><span class="price">${money(p.price)}</span></div>${fewLeft(p) ? `<p class="fine">${fewLeft(p)}</p>` : ''}
-${soldOut(p) ? '<button class="add" type="button" disabled>Out of stock</button>' : `<button class="add" type="button" data-add="${esc(p.id)}" aria-label="Add ${esc(p.title)} to bag">Add to bag</button>`}</article>`;
+${soldOut(p) ? '<button class="add" type="button" disabled>Out of stock</button>' : hasChoices(p) ? `<a class="add" href="${esc(href)}">Choose ${esc(p.choices.label.toLowerCase())}</a>` : `<button class="add" type="button" data-add="${esc(p.id)}" aria-label="Add ${esc(p.title)} to bag">Add to bag</button>`}</article>`;
 }
 
 function catalogData(catalog) {
   // Minimal data the bag needs; checkout re-prices everything on the server.
-  const items = Object.fromEntries(catalog.products.filter((p) => isLive(p) && !soldOut(p)).map((p) => [p.id, { t: p.title, p: p.price, y: p.type, i: small(p.images[0]) }]));
+  const items = Object.fromEntries(catalog.products.filter((p) => isLive(p) && !soldOut(p)).map((p) => [p.id, { t: p.title, p: p.price, y: p.type, i: small(p.images[0]), ...(hasChoices(p) ? { o: p.choices.values.filter((v) => v.stock !== 0).map((v) => v.name) } : {}) }]));
   const data = { items, ship: catalog.shipping || { envelope: 0, package: 0, freeOver: 0 } };
   return `<script id="catalog-data" type="application/json">${JSON.stringify(data).replace(/</g, '\\u003c')}</script>`;
 }
@@ -145,12 +145,13 @@ export function productPage(catalog, p, origin, sales = {}) {
   const more = bestFirst(live.filter((x) => x.collection === p.collection && x.id !== p.id), sales).slice(0, 8);
   const ld = { '@context': 'https://schema.org', '@type': 'Product', name: p.title, description: p.description, image: p.images.map((i) => origin + i), offers: { '@type': 'Offer', price: (p.price / 100).toFixed(2), priceCurrency: 'USD', availability: soldOut(p) ? 'https://schema.org/OutOfStock' : 'https://schema.org/InStock' } };
   const shirt = p.type === 'sticker' && live.some((x) => x.type === 'tshirt' || x.type === 'sweatshirt') ? `<p class="also">Want this on a shirt? <a href="/#custom" data-kind="T-shirt" data-design="${esc(p.title)}">T-shirt ${money(catalog.prices.tshirt)} · sweatshirt ${money(catalog.prices.sweatshirt)}</a></p>` : '';
+  const picker = hasChoices(p) && !soldOut(p) ? `<label class="pick">${esc(p.choices.label)}<select id="opt-${esc(p.id)}" required><option value="">Choose ${esc(p.choices.label.toLowerCase())}…</option>${p.choices.values.map((v) => `<option value="${esc(v.name)}"${v.stock === 0 ? ' disabled' : ''}>${esc(v.name)}${v.stock === 0 ? ' — sold out' : Number.isInteger(v.stock) && v.stock <= 3 ? ` — only ${v.stock} left` : ''}</option>`).join('')}</select></label>` : '';
   const buy = soldOut(p) ? `<button class="btn big" type="button" disabled>Out of stock</button><p class="also">Want to know when it’s back? <a href="/#custom" data-kind="Question" data-design="${esc(p.title)}">Ask Mike</a>.</p>` : `<button class="btn big" type="button" data-add="${esc(p.id)}" data-open-after>Add to bag</button>`;
   const body = `<nav class="crumbs"><a href="/#shop">← All products</a></nav>
 <section class="pdp"><div class="gallery">${p.images.map((i, n) => `<img src="${esc(i)}" alt="${esc(p.title)}${n ? ' — view ' + (n + 1) : ''}" width="900" height="900" ${n ? 'loading="lazy"' : 'fetchpriority="high"'}>`).join('')}</div>
 <div class="buy"><p class="kicker">${esc(p.type === 'sticker' ? p.collection + ' · Sticker' : p.collection)}</p><h1>${esc(p.title)}</h1><p class="big-price">${money(p.price)}</p>${fewLeft(p) ? `<p class="also"><b>${fewLeft(p)}</b></p>` : ''}
 <p>${esc(p.description)}</p>
-${buy}${shirt}<p class="fine">${shipLine(catalog.shipping)}</p></div></section>
+${picker}${buy}${shirt}<p class="fine">${shipLine(catalog.shipping)}</p></div></section>
 ${more.length ? `<section class="shop"><h2>More from ${esc(p.collection)}</h2><div class="grid">${more.map((x) => card(x, false, catalog)).join('')}</div></section>` : ''}
 ${catalogData(catalog)}`;
   return layout({ title: `${p.title} — ${money(p.price)} | Uncle Mike Can Do It`, description: `${p.title}. ${p.description}`.slice(0, 160), canonical: origin + productPath(catalog, p), body, content: words(catalog), extraHead: `<script type="application/ld+json">${JSON.stringify(ld).replace(/</g, '\\u003c')}</script>` });
