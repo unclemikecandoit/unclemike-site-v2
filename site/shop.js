@@ -77,7 +77,7 @@ export function findProduct(catalog, key) {
 }
 
 /** Public view of a product: never exposes owner notes or source paths. */
-export const publicProduct = ({ id, type, title, collection, description, price, images, featured, soldOut, choices }) => ({ id, type, title, collection, description, price, images, ...(Number.isFinite(featured) ? { featured } : {}), ...(soldOut === true ? { soldOut: true } : {}), ...(hasChoices({ choices }) ? { choices: { label: choices.label, values: choices.values.map((v) => ({ name: v.name, ...(v.stock === 0 ? { soldOut: true } : {}) })) } } : {}) });
+export const publicProduct = ({ id, type, title, collection, description, price, images, featured, soldOut, choices, choices2 }) => ({ id, type, title, collection, description, price, images, ...(hasChoices2({ choices2 }) ? { choices2: { label: choices2.label, values: choices2.values.map((v) => ({ name: v.name })) } } : {}), ...(Number.isFinite(featured) ? { featured } : {}), ...(soldOut === true ? { soldOut: true } : {}), ...(hasChoices({ choices }) ? { choices: { label: choices.label, values: choices.values.map((v) => ({ name: v.name, ...(v.stock === 0 ? { soldOut: true } : {}) })) } } : {}) });
 
 export class CartError extends Error {}
 
@@ -98,31 +98,51 @@ export function priceCart(catalog, body) {
     if (!p) throw new CartError('One item in your bag is no longer available. Please remove it and try again.');
     if (p.soldOut === true) throw new CartError(`${p.title} is out of stock right now. Please remove it and try again.`);
     let key = p.id;
+    let second = '';
+    if (hasChoices2(p)) {
+      const c2 = typeof it.option2 === 'string' ? p.choices2.values.find((v) => v.name === it.option2) : null;
+      if (!c2) throw new CartError(`Please choose a ${p.choices2.label.toLowerCase()} for ${p.title}.`);
+      second = '\u0000' + c2.name;
+    } else if (it.option2 !== undefined && it.option2 !== null && it.option2 !== '') {
+      throw new CartError('One item in your bag is no longer available. Please remove it and try again.');
+    }
     if (hasChoices(p)) {
       const c = typeof it.option === 'string' ? p.choices.values.find((v) => v.name === it.option) : null;
       if (!c) throw new CartError(`Please choose a ${p.choices.label.toLowerCase()} for ${p.title}.`);
       if (c.stock === 0) throw new CartError(`${p.title} — ${c.name} is out of stock right now. Please remove it and try again.`);
       key = p.id + '\u0000' + c.name;
+    } else if (second) {
+      key = p.id + '\u0000';
     } else if (it.option !== undefined && it.option !== null && it.option !== '') {
       throw new CartError('One item in your bag is no longer available. Please remove it and try again.');
     }
+    key += second;
     merged.set(key, (merged.get(key) || 0) + it.qty);
   }
   const lines = [];
   let subtotal = 0, count = 0;
+  const perChoice = new Map(); // "id\0choice" → qty across lines (one color may come with several patches)
   for (const [key, qty] of merged) {
     if (qty > 100) throw new CartError('Quantities must be whole numbers from 1 to 100.');
-    const [id, option] = key.split('\u0000');
+    const [id, option = '', option2] = key.split('\u0000');
     const p = byId.get(id);
     if (!Number.isInteger(p.price) || p.price <= 0) throw new CartError(`${p.title} is not available for checkout.`);
-    if (option !== undefined) {
+    const parts = [p.title];
+    const line = { id, title: '', type: p.type, qty, unit: p.price };
+    if (hasChoices(p)) {
       const c = p.choices.values.find((v) => v.name === option);
-      if (Number.isInteger(c.stock) && qty > c.stock) throw new CartError(`Only ${c.stock} of ${p.title} — ${c.name} left. Please lower the quantity and try again.`);
-      lines.push({ id, option, title: `${p.title} — ${c.name}`, type: p.type, qty, unit: p.price });
-    } else {
-      if (Number.isInteger(p.stock) && qty > p.stock) throw new CartError(`Only ${p.stock} of ${p.title} left. Please lower the quantity and try again.`);
-      lines.push({ id, title: p.title, type: p.type, qty, unit: p.price });
+      const k = id + '\u0000' + option;
+      const total = (perChoice.get(k) || 0) + qty;
+      perChoice.set(k, total);
+      if (Number.isInteger(c.stock) && total > c.stock) throw new CartError(`Only ${c.stock} of ${p.title} — ${c.name} left. Please lower the quantity and try again.`);
+      line.option = option; parts.push(c.name);
+    } else if (Number.isInteger(p.stock)) {
+      const total = (perChoice.get(id) || 0) + qty; perChoice.set(id, total);
+      if (total > p.stock) throw new CartError(`Only ${p.stock} of ${p.title} left. Please lower the quantity and try again.`);
     }
+    if (option2 !== undefined) { line.option2 = option2; parts.push(option2); }
+    line.title = parts.join(' — ');
+    lines.push(line);
     subtotal += p.price * qty; count += qty;
   }
   if (count > 500) throw new CartError('That is a big order! Please send an inquiry for 500+ items.');
@@ -130,6 +150,8 @@ export function priceCart(catalog, body) {
 }
 
 /** A product with choices (e.g. hat color), each with its own optional count on hand. */
+/** A second, uncounted menu (e.g. patch design). */
+export const hasChoices2 = (p) => !!(p && p.choices2 && Array.isArray(p.choices2.values) && p.choices2.values.length);
 export const hasChoices = (p) => !!(p && p.choices && Array.isArray(p.choices.values) && p.choices.values.length);
 /** True when every choice of a product is counted and at 0. */
 export const allChoicesGone = (p) => hasChoices(p) && p.choices.values.every((v) => v.stock === 0);

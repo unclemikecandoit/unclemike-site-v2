@@ -76,7 +76,7 @@ async function saveDraft(env, draft, prev) {
 }
 const needsReview = (p) => p.status !== 'hidden' && p.approvedRev !== p.rev;
 const gateHold = (p) => brandGate(p.gate).decision === 'HOLD';
-const publicFields = ({ id, type, title, collection, description, price, images, featured, soldOut, stock, choices }) => ({ id, type, title, collection, description, price, images, status: 'live', ...(Number.isFinite(featured) ? { featured } : {}), ...(soldOut === true ? { soldOut: true } : {}), ...(Number.isInteger(stock) ? { stock } : {}), ...(choices ? { choices } : {}) });
+const publicFields = ({ id, type, title, collection, description, price, images, featured, soldOut, stock, choices, choices2 }) => ({ id, type, title, collection, description, price, images, status: 'live', ...(choices2 ? { choices2 } : {}), ...(Number.isFinite(featured) ? { featured } : {}), ...(soldOut === true ? { soldOut: true } : {}), ...(Number.isInteger(stock) ? { stock } : {}), ...(choices ? { choices } : {}) });
 
 /** Builds the public snapshot: approved current revisions, else the last published revision. */
 export function buildPublished(draft, prevPublished) {
@@ -85,7 +85,7 @@ export function buildPublished(draft, prevPublished) {
   for (const p of draft.products) {
     if (p.status !== 'live' || gateHold(p)) continue;
     if (p.approvedRev === p.rev) products.push(publicFields(p));
-    else if (prev.has(p.id)) { const { featured, soldOut, stock, choices, ...old } = prev.get(p.id); products.push({ ...old, ...(Number.isFinite(p.featured) ? { featured: p.featured } : {}), ...(p.soldOut === true ? { soldOut: true } : {}), ...(Number.isInteger(p.stock) ? { stock: p.stock } : {}), ...(p.choices ? { choices: p.choices } : {}) }); } // featuring, stock and choices follow the studio without re-approval
+    else if (prev.has(p.id)) { const { featured, soldOut, stock, choices, choices2, ...old } = prev.get(p.id); products.push({ ...old, ...(p.choices2 ? { choices2: p.choices2 } : {}), ...(Number.isFinite(p.featured) ? { featured: p.featured } : {}), ...(p.soldOut === true ? { soldOut: true } : {}), ...(Number.isInteger(p.stock) ? { stock: p.stock } : {}), ...(p.choices ? { choices: p.choices } : {}) }); } // featuring, stock and choices follow the studio without re-approval
   }
   return { version: new Date().toISOString(), prices: draft.prices, shipping: draft.shipping, content: draft.content, products };
 }
@@ -106,6 +106,18 @@ function applyFields(p, f, draft) {
     if (f.stock === null) delete p.stock;
     else if (!Number.isInteger(f.stock) || f.stock < 0 || f.stock > 100000) throw new Error('How many on hand must be a whole number (or blank).');
     else { p.stock = f.stock; if (f.stock === 0) p.soldOut = true; else delete p.soldOut; }
+  }
+  if (f.choices2 !== undefined) {
+    // A second menu that isn't counted (e.g. patch design).
+    if (f.choices2 === null) delete p.choices2;
+    else {
+      const label = cleanText(f.choices2.label, 40);
+      const vals = Array.isArray(f.choices2.values) ? f.choices2.values : [];
+      if (!label) throw new Error('Give the second menu a name, like "Patch design".');
+      if (!vals.length || vals.length > 30) throw new Error('List between 1 and 30 options in the second menu.');
+      const seen = new Set();
+      p.choices2 = { label, values: vals.map((v) => { const name = cleanText(v && v.name, 60); if (!name) throw new Error('Each option needs a name.'); if (seen.has(name.toLowerCase())) throw new Error(`"${name}" is listed twice.`); seen.add(name.toLowerCase()); return { name }; }) };
+    }
   }
   if (f.choices !== undefined) {
     // Choices a customer picks from (e.g. hat color), each with its own count on hand (null = not counted).

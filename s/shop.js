@@ -8,11 +8,19 @@
   const CAT = DATA.items;
   // Bag keys are a product id, or "id~choice" for products with choices (e.g. hat color).
   const SEP = '~';
-  const baseOf = (k) => k.split(SEP)[0];
-  const optOf = (k) => (k.includes(SEP) ? k.slice(k.indexOf(SEP) + 1) : undefined);
+  const partsOf = (k) => k.split(SEP); // [id, choice?, choice2?]
+  const baseOf = (k) => partsOf(k)[0];
+  const optOf = (k) => { const v = partsOf(k)[1]; return v === undefined || v === '' ? undefined : v; };
+  const opt2Of = (k) => { const v = partsOf(k)[2]; return v === undefined || v === '' ? undefined : v; };
   const info = (k) => CAT[baseOf(k)];
-  const valid = (k) => { const c = info(k); if (!c) return false; const o = optOf(k); return c.o ? o !== undefined && c.o.includes(o) : o === undefined; };
-  const titleOf = (k) => info(k).t + (optOf(k) !== undefined ? ' — ' + optOf(k) : '');
+  const valid = (k) => {
+    const c = info(k); if (!c) return false;
+    const o = optOf(k), o2 = opt2Of(k);
+    if (c.o ? o === undefined || !c.o.includes(o) : o !== undefined) return false;
+    if (c.o2 ? o2 === undefined || !c.o2.includes(o2) : o2 !== undefined) return false;
+    return true;
+  };
+  const titleOf = (k) => [info(k).t, optOf(k), opt2Of(k)].filter((x) => x !== undefined).join(' — ');
   const PACKAGE = new Set(['hat', 'tshirt', 'sweatshirt']);
   const shipFor = (ids, sub) => {
     const s = DATA.ship; if (!s) return 0;
@@ -64,10 +72,11 @@
     if (t.dataset.add) {
       let id = t.dataset.add;
       if (!CAT[id]) return;
-      if (CAT[id].o) {
-        const sel = document.getElementById('opt-' + id);
-        if (!sel || !sel.value) { if (sel) { sel.focus(); sel.classList.add('need'); setTimeout(() => sel.classList.remove('need'), 1500); } return; }
-        id = id + SEP + sel.value;
+      if (CAT[id].o || CAT[id].o2) {
+        const pick = (sid) => { const sel = document.getElementById(sid); if (!sel || !sel.value) { if (sel) { sel.focus(); sel.classList.add('need'); setTimeout(() => sel.classList.remove('need'), 1500); } return null; } return sel.value; };
+        const o = CAT[id].o ? pick('opt-' + id) : ''; if (o === null) return;
+        const o2 = CAT[id].o2 ? pick('opt2-' + id) : ''; if (o2 === null) return;
+        id = o2 ? [id, o, o2].join(SEP) : [id, o].join(SEP);
         if (!valid(id)) return;
       }
       bag[id] = Math.min(100, (bag[id] || 0) + 1);
@@ -123,7 +132,7 @@
     const btn = e.currentTarget, err = $('#bag-error');
     btn.disabled = true; btn.textContent = 'Opening secure checkout…'; err.hidden = true;
     try {
-      const items = Object.entries(bag).filter(([id]) => valid(id)).map(([id, qty]) => (optOf(id) !== undefined ? { id: baseOf(id), option: optOf(id), qty } : { id, qty }));
+      const items = Object.entries(bag).filter(([id]) => valid(id)).map(([id, qty]) => ({ id: baseOf(id), qty, ...(optOf(id) !== undefined ? { option: optOf(id) } : {}), ...(opt2Of(id) !== undefined ? { option2: opt2Of(id) } : {}) }));
       const r = await fetch('/api/checkout', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ items }) });
       const d = await r.json().catch(() => ({}));
       if (!r.ok || !d.ok || !d.url) throw new Error(d.error || 'Checkout is unavailable right now.');
@@ -177,7 +186,7 @@
         if (r.status === 404) return show('notfound');
         if (d.ok && d.paid) {
           // Remove only what was purchased.
-          for (const l of d.lines) { const k = l.option !== undefined ? l.id + SEP + l.option : l.id; if (bag[k]) { bag[k] -= l.qty; if (bag[k] <= 0) delete bag[k]; } }
+          for (const l of d.lines) { const k = l.option2 !== undefined ? [l.id, l.option || '', l.option2].join(SEP) : l.option !== undefined ? l.id + SEP + l.option : l.id; if (bag[k]) { bag[k] -= l.qty; if (bag[k] <= 0) delete bag[k]; } }
           render();
           $('#thanks-lines').innerHTML = '<ul class="lines">' + d.lines.map((l) => `<li><span>${l.qty} × ${esc(l.title)}</span><b>${money(l.qty * l.unit)}</b></li>`).join('') + '</ul>';
           return show('paid');

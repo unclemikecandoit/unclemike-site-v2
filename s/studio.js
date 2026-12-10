@@ -172,6 +172,10 @@
         <label>One per line: name, then a colon and how many on hand (leave the number off to not count)<textarea data-choice-values rows="6" placeholder="Gray / white mesh: 3">${esc(p.choices ? p.choices.values.map((v) => v.name + (Number.isInteger(v.stock) ? ': ' + v.stock : '')).join('\n') : '')}</textarea></label>
         <div class="actions"><button class="btn" type="button" data-save-choices>Save choices</button>${p.choices ? '<button class="btn danger" type="button" data-clear-choices>Remove choices</button>' : ''}</div>
         <p class="meta" style="font-size:12px;color:var(--mute)">Each real sale counts down that choice; at 0 it shows “sold out” and can’t be picked. Changes after you Publish, no re-approval needed.</p></div></details>
+      <details ${p.choices2 ? 'open' : ''}><summary>Second menu, not counted (e.g. patch design) ${p.choices2 ? '' : '(optional)'}</summary>
+        <div class="box"><label>Name of the menu<input data-choice2-label value="${esc(p.choices2 ? p.choices2.label : 'Patch design')}" maxlength="40"></label>
+        <label>One option per line<textarea data-choice2-values rows="5" placeholder="Get Up">${esc(p.choices2 ? p.choices2.values.map((v) => v.name).join('\n') : '')}</textarea></label>
+        <div class="actions"><button class="btn" type="button" data-save-choices2>Save menu</button>${p.choices2 ? '<button class="btn danger" type="button" data-clear-choices2>Remove menu</button>' : ''}</div></div></details>
       <label class="btn" style="display:inline-block;width:auto;cursor:pointer">📷 Add photos<input type="file" accept="image/*" multiple hidden data-addphotos="${esc(p.id)}"></label>
       <details><summary>Brand Gate ${p.gate ? '' : '(optional)'}</summary>${gateHtml(p.gate, 'pg')}</details>
       <div class="actions">
@@ -262,6 +266,13 @@
       if (!values.length) return toast('Add at least one choice, one per line.', 4000);
       ops([{ op: 'update', id, fields: { choices: { label, values } } }], 'Choices saved. Publish to update the shop.');
     }
+    else if (t.hasAttribute('data-save-choices2')) {
+      const box = t.closest('.box'); const label = $('[data-choice2-label]', box).value.trim();
+      const values = $('[data-choice2-values]', box).value.split('\n').map((x) => x.trim()).filter(Boolean).map((name) => ({ name }));
+      if (!values.length) return toast('Add at least one option, one per line.', 4000);
+      ops([{ op: 'update', id, fields: { choices2: { label, values } } }], 'Menu saved. Publish to update the shop.');
+    }
+    else if (t.hasAttribute('data-clear-choices2')) { if (await ask('Remove the second menu from this product?')) ops([{ op: 'update', id, fields: { choices2: null } }], 'Menu removed.'); }
     else if (t.hasAttribute('data-clear-choices')) { if (await ask('Remove the choices from this product?')) ops([{ op: 'update', id, fields: { choices: null } }], 'Choices removed.'); }
   });
   // New listing before photos exist (e.g. key tags): shows a "photo coming soon" picture.
